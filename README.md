@@ -15,7 +15,7 @@ Library: [`aioepisode`](https://pypi.org/project/aioepisode/) (pinned in `manife
 
 4. Download / install the latest release, then add **Episode Amplifier** under **Settings → Devices & services**.
 
-Home Assistant installs `aioepisode` from PyPI using the version pinned in the integration manifest. A restart may be required after updates.
+Home Assistant installs `aioepisode` from the requirement pinned in the integration manifest (PyPI preferred; git tag until trusted publishing is configured). A restart may be required after updates.
 
 ## Supported models
 

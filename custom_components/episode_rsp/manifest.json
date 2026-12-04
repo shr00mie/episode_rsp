@@ -16,7 +16,7 @@
     "aioepisode"
   ],
   "requirements": [
-    "aioepisode==0.1.0"
+    "aioepisode @ git+https://github.com/shr00mie/aioepisode.git@v0.1.0"
   ],
   "version": "0.1.0"
 }
