@@ -1,0 +1,19 @@
+{
+  "domain": "episode_rsp",
+  "name": "Episode Amplifier",
+  "codeowners": [
+    "@shr00mie"
+  ],
+  "config_flow": true,
+  "documentation": "https://github.com/shr00mie/episode_rsp",
+  "integration_type": "device",
+  "iot_class": "local_polling",
+  "issue_tracker": "https://github.com/shr00mie/episode_rsp/issues",
+  "loggers": [
+    "aioepisode"
+  ],
+  "requirements": [
+    "aioepisode==0.1.0"
+  ],
+  "version": "0.1.0"
+}

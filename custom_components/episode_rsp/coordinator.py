@@ -1,0 +1,289 @@
+"""DataUpdateCoordinator for the Episode EA-RSP."""
+
+from __future__ import annotations
+
+from collections.abc import Awaitable
+from datetime import timedelta
+import logging
+
+from aioepisode import (
+    AmpState,
+    EpisodeAuthError,
+    EpisodeClient,
+    EpisodeError,
+    EpisodeVoltageTriggerError,
+    ZoneState,
+    volume_from_ha,
+)
+from aioepisode.const import OUTPUT_GROUP_MAX, SOURCE_DISCONNECTED
+
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ConfigEntryAuthFailed, HomeAssistantError
+from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
+
+from .const import (
+    CONF_ENABLE_DSP_CONTROLS,
+    CONF_INPUT_COUNT,
+    CONF_MODEL,
+    CONF_STANDBY_WHEN_ALL_OFF,
+    CONF_ZONE_COUNT,
+    DEFAULT_ENABLE_DSP_CONTROLS,
+    DEFAULT_MODEL,
+    DEFAULT_STANDBY_WHEN_ALL_OFF,
+    DOMAIN,
+    SCAN_INTERVAL_SECONDS,
+)
+
+_LOGGER = logging.getLogger(__name__)
+
+
+class EpisodeCoordinator(DataUpdateCoordinator[AmpState]):
+    """Poll the amp and expose command helpers."""
+
+    config_entry: ConfigEntry
+
+    def __init__(
+        self,
+        hass: HomeAssistant,
+        client: EpisodeClient,
+        config_entry: ConfigEntry,
+    ) -> None:
+        super().__init__(
+            hass,
+            _LOGGER,
+            name="Episode EA-RSP",
+            update_interval=timedelta(seconds=SCAN_INTERVAL_SECONDS),
+            config_entry=config_entry,
+        )
+        self.client = client
+        self.device_id = f"{client.host}:{client.port}"
+        self._zone_entity_ids: dict[int, str] = {}
+
+    @property
+    def amp_name(self) -> str:
+        if self.data is None:
+            return "Episode Amp"
+        return self.data.name
+
+    @property
+    def model(self) -> str:
+        return self.config_entry.data.get(CONF_MODEL, DEFAULT_MODEL)
+
+    @property
+    def zone_count(self) -> int | None:
+        return self.config_entry.data.get(CONF_ZONE_COUNT)
+
+    @property
+    def input_count(self) -> int | None:
+        return self.config_entry.data.get(CONF_INPUT_COUNT)
+
+    @property
+    def enable_dsp(self) -> bool:
+        return self.config_entry.options.get(
+            CONF_ENABLE_DSP_CONTROLS, DEFAULT_ENABLE_DSP_CONTROLS
+        )
+
+    @property
+    def standby_when_all_off(self) -> bool:
+        return self.config_entry.options.get(
+            CONF_STANDBY_WHEN_ALL_OFF, DEFAULT_STANDBY_WHEN_ALL_OFF
+        )
+
+    def register_zone_entity(self, index: int, entity_id: str) -> None:
+        """Map a zone index to its media_player entity_id for grouping."""
+        self._zone_entity_ids[index] = entity_id
+
+    def zone_entity_id(self, index: int) -> str | None:
+        return self._zone_entity_ids.get(index)
+
+    def zone_index_for_entity_id(self, entity_id: str) -> int:
+        for index, registered in self._zone_entity_ids.items():
+            if registered == entity_id:
+                return index
+        raise HomeAssistantError(
+            translation_domain=DOMAIN,
+            translation_key="unknown_group_member",
+            translation_placeholders={"entity_id": entity_id},
+        )
+
+    def group_member_entity_ids(self, index: int) -> list[str]:
+        """Return entity_ids sharing this zone's amp output group (self first)."""
+        group = self.zone(index).output_group
+        members = [
+            self._zone_entity_ids[zone.index]
+            for zone in sorted(self.data.zones, key=lambda item: item.index)
+            if zone.output_group == group and zone.index in self._zone_entity_ids
+        ]
+        self_id = self._zone_entity_ids.get(index)
+        if self_id is None:
+            return members
+        return [self_id, *[member for member in members if member != self_id]]
+
+    def _allocate_solo_group(self, index: int) -> int:
+        """Pick a free output-group letter for an unjoined zone."""
+        used_by_others = {
+            zone.output_group
+            for zone in self.data.zones
+            if zone.index != index
+        }
+        for candidate in range(OUTPUT_GROUP_MAX + 1):
+            if candidate not in used_by_others:
+                return candidate
+        # More zones than letters: prefer the least-populated letter.
+        counts = {candidate: 0 for candidate in range(OUTPUT_GROUP_MAX + 1)}
+        for zone in self.data.zones:
+            if zone.index == index:
+                continue
+            counts[zone.output_group] = counts.get(zone.output_group, 0) + 1
+        return min(counts, key=lambda key: (counts[key], key))
+
+    def zone(self, index: int) -> ZoneState:
+        return self.data.zone(index)
+
+    def source_list(self) -> list[str]:
+        return [item.name for item in self.data.inputs]
+
+    def source_name(self, zone: ZoneState) -> str | None:
+        if zone.source < 0:
+            return None
+        if zone.source >= len(self.data.inputs):
+            return f"Input {zone.source + 1}"
+        return self.data.inputs[zone.source].name
+
+    def source_index_for_name(self, name: str) -> int:
+        for item in self.data.inputs:
+            if item.name == name:
+                return item.index
+        raise HomeAssistantError(
+            translation_domain=DOMAIN,
+            translation_key="unknown_source",
+            translation_placeholders={"source": name},
+        )
+
+    async def _async_update_data(self) -> AmpState:
+        previous = self.data
+        try:
+            state = await self.client.async_poll(
+                include_dsp=self.enable_dsp,
+                zone_count=self.zone_count,
+                input_count=self.input_count,
+                model=self.model,
+            )
+        except EpisodeAuthError as err:
+            raise ConfigEntryAuthFailed("Invalid credentials") from err
+        except EpisodeVoltageTriggerError as err:
+            ir.async_create_issue(
+                self.hass,
+                DOMAIN,
+                "voltage_trigger_mode",
+                is_fixable=False,
+                severity=ir.IssueSeverity.ERROR,
+                translation_key="voltage_trigger_mode",
+            )
+            raise UpdateFailed(str(err)) from err
+        except EpisodeError as err:
+            raise UpdateFailed(str(err)) from err
+        ir.async_delete_issue(self.hass, DOMAIN, "voltage_trigger_mode")
+        if previous is not None:
+            for zone in state.zones:
+                try:
+                    old = previous.zone(zone.index)
+                except (IndexError, KeyError):
+                    continue
+                if zone.source < 0:
+                    zone.last_source = old.last_source
+        return state
+
+    async def _async_run_command(self, awaitable: Awaitable[None]) -> None:
+        try:
+            await awaitable
+        except EpisodeAuthError as err:
+            raise ConfigEntryAuthFailed("Invalid credentials") from err
+        except EpisodeError as err:
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="command_failed",
+            ) from err
+        await self.async_request_refresh()
+
+    async def async_set_volume(self, index: int, ha_level: float) -> None:
+        await self._async_run_command(
+            self.client.async_set_output_volume(index, volume_from_ha(ha_level))
+        )
+
+    async def async_volume_step(self, index: int, up: bool) -> None:
+        await self._async_run_command(self.client.async_volume_step(index, up))
+
+    async def async_set_mute(self, index: int, muted: bool) -> None:
+        await self._async_run_command(self.client.async_set_mute(index, muted))
+
+    async def async_select_source(self, index: int, source_name: str) -> None:
+        source = self.source_index_for_name(source_name)
+
+        async def _select() -> None:
+            await self.client.async_set_powerstatus(True)
+            await self.client.async_set_source(index, source)
+            await self.client.async_set_mute(index, False)
+
+        await self._async_run_command(_select())
+
+    async def async_turn_zone_on(self, index: int) -> None:
+        zone = self.zone(index)
+        source = zone.last_source if zone.last_source >= 0 else 0
+
+        async def _on() -> None:
+            await self.client.async_set_powerstatus(True)
+            await self.client.async_set_source(index, source)
+            await self.client.async_set_mute(index, False)
+
+        await self._async_run_command(_on())
+
+    async def async_turn_zone_off(self, index: int) -> None:
+        async def _off() -> None:
+            await self.client.async_set_mute(index, True)
+            await self.client.async_set_source(index, SOURCE_DISCONNECTED)
+            others_connected = any(
+                zone.is_connected for zone in self.data.zones if zone.index != index
+            )
+            if self.standby_when_all_off and not others_connected:
+                await self.client.async_set_powerstatus(False)
+
+        await self._async_run_command(_off())
+
+    async def async_set_amp_power(self, on: bool) -> None:
+        await self._async_run_command(self.client.async_set_powerstatus(on))
+
+    async def async_set_indexed(self, msg_type: str, index: int, value: str) -> None:
+        await self._async_run_command(
+            self.client.async_set_dsp_field(msg_type, index, value)
+        )
+
+    async def async_set_input_trim(self, index: int, value: int) -> None:
+        await self._async_run_command(self.client.async_set_input_trim(index, value))
+
+    async def async_join_zones(self, index: int, member_entity_ids: list[str]) -> None:
+        """Assign listed zones (plus self) to this zone's amp output group."""
+        target_group = self.zone(index).output_group
+        indexes = {index}
+        for entity_id in member_entity_ids:
+            indexes.add(self.zone_index_for_entity_id(entity_id))
+
+        async def _join() -> None:
+            for zone_index in sorted(indexes):
+                await self.client.async_set_output_group(zone_index, target_group)
+
+        await self._async_run_command(_join())
+
+    async def async_unjoin_zone(self, index: int) -> None:
+        """Move a zone onto its own amp output-group letter."""
+        solo_group = self._allocate_solo_group(index)
+
+        async def _unjoin() -> None:
+            await self.client.async_set_output_group(index, solo_group)
+
+        await self._async_run_command(_unjoin())
+
+    async def async_reboot(self) -> None:
+        await self._async_run_command(self.client.async_reboot())

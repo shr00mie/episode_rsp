@@ -1,0 +1,54 @@
+{
+  "entity": {
+    "switch": {
+      "power": {
+        "default": "mdi:power"
+      },
+      "bridge": {
+        "default": "mdi:bridge"
+      },
+      "low_tilt": {
+        "default": "mdi:tune-vertical"
+      },
+      "high_tilt": {
+        "default": "mdi:tune-vertical"
+      },
+      "lowpass": {
+        "default": "mdi:sine-wave"
+      },
+      "highpass": {
+        "default": "mdi:sine-wave"
+      }
+    },
+    "number": {
+      "max_volume": {
+        "default": "mdi:volume-high"
+      },
+      "turn_on_volume": {
+        "default": "mdi:volume-medium"
+      },
+      "gain_offset": {
+        "default": "mdi:plus-minus"
+      },
+      "delay_ms": {
+        "default": "mdi:timer-outline"
+      }
+    },
+    "select": {
+      "dsp_preset": {
+        "default": "mdi:equalizer"
+      },
+      "stereo_mono": {
+        "default": "mdi:surround-sound"
+      },
+      "source2": {
+        "default": "mdi:import"
+      }
+    },
+    "button": {
+      "reboot": {
+        "default": "mdi:restart"
+      }
+    }
+  }
+}

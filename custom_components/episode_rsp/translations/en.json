@@ -1,0 +1,204 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Episode EA-RSP",
+        "description": "Connect to the amplifier TCP API (default port 8080).",
+        "data": {
+          "host": "Host",
+          "port": "Port",
+          "username": "Username",
+          "password": "Password"
+        },
+        "data_description": {
+          "host": "IP address or hostname of the amplifier.",
+          "port": "TCP API port. The web UI can change this; default is 8080.",
+          "username": "Same username as the amplifier web UI.",
+          "password": "Same password as the amplifier web UI. Status 403 means the default password must be changed there first."
+        }
+      },
+      "reauth_confirm": {
+        "title": "Reauthenticate Episode",
+        "description": "The amplifier rejected the stored credentials. Enter the current web UI username and password.",
+        "data": {
+          "username": "Username",
+          "password": "Password"
+        },
+        "data_description": {
+          "username": "Same username as the amplifier web UI.",
+          "password": "Same password as the amplifier web UI."
+        }
+      },
+      "reconfigure": {
+        "title": "Reconfigure Episode",
+        "description": "Update host, port, credentials, or amplifier model for this entry.",
+        "data": {
+          "host": "Host",
+          "port": "Port",
+          "username": "Username",
+          "password": "Password",
+          "model": "Amplifier model"
+        },
+        "data_description": {
+          "host": "IP address or hostname of the amplifier.",
+          "port": "TCP API port.",
+          "username": "Same username as the amplifier web UI.",
+          "password": "Same password as the amplifier web UI.",
+          "model": "Override the detected Response Series model. Zone and input counts follow the selected SKU."
+        }
+      },
+      "confirm": {
+        "title": "Confirm amplifier model",
+        "description": "Detected {zone_count} zones / {input_count} inputs → {detected_model}. Keep the detected model or override with one of the four known SKUs.",
+        "data": {
+          "model": "Amplifier model"
+        },
+        "data_description": {
+          "model": "Zone and input entities are created from the selected model's topology."
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Cannot connect to the amplifier",
+      "invalid_auth": "Invalid username or password",
+      "default_password": "Change the default password in the amplifier web UI, then try again",
+      "voltage_trigger": "The amplifier is in Voltage Trigger mode. Switch it to audio mode in the web UI, then try again",
+      "unknown": "Unexpected error"
+    },
+    "abort": {
+      "already_configured": "This amplifier is already configured",
+      "reauth_successful": "Re-authentication was successful",
+      "reconfigure_successful": "Re-configuration was successful",
+      "unique_id_mismatch": "This host and port belong to a different amplifier"
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Episode options",
+        "data": {
+          "model": "Amplifier model",
+          "standby_when_all_off": "Put the amp in standby when all zones are off",
+          "enable_dsp_controls": "Enable DSP and installer entities"
+        },
+        "data_description": {
+          "model": "Override the Response Series model. Changing this adjusts zone and input counts and reloads the integration.",
+          "standby_when_all_off": "When the last zone is turned off, send standby (power off) to the amplifier.",
+          "enable_dsp_controls": "Expose installer DSP (bridge, filters, tilt, source 2, temperature, reboot). Max/turn-on volume and DSP preset are always available. Most installer entities stay disabled until you enable them."
+        }
+      }
+    }
+  },
+  "entity": {
+    "media_player": {
+      "zone": {
+        "name": "{name}"
+      }
+    },
+    "switch": {
+      "power": {
+        "name": "Power"
+      },
+      "bridge": {
+        "name": "{zone} bridge"
+      },
+      "low_tilt": {
+        "name": "{zone} low tilt"
+      },
+      "high_tilt": {
+        "name": "{zone} high tilt"
+      },
+      "lowpass": {
+        "name": "{zone} low pass"
+      },
+      "highpass": {
+        "name": "{zone} high pass"
+      }
+    },
+    "number": {
+      "max_volume": {
+        "name": "{zone} max volume"
+      },
+      "turn_on_volume": {
+        "name": "{zone} turn-on volume"
+      },
+      "gain_offset": {
+        "name": "{zone} gain offset"
+      },
+      "low_tilt_freq": {
+        "name": "{zone} low tilt frequency"
+      },
+      "low_tilt_gain": {
+        "name": "{zone} low tilt gain"
+      },
+      "high_tilt_freq": {
+        "name": "{zone} high tilt frequency"
+      },
+      "high_tilt_gain": {
+        "name": "{zone} high tilt gain"
+      },
+      "lowpass_freq": {
+        "name": "{zone} low pass frequency"
+      },
+      "highpass_freq": {
+        "name": "{zone} high pass frequency"
+      },
+      "delay_ms": {
+        "name": "{zone} delay"
+      },
+      "input_trim": {
+        "name": "{name} trim"
+      }
+    },
+    "select": {
+      "dsp_preset": {
+        "name": "{zone} DSP preset"
+      },
+      "stereo_mono": {
+        "name": "{zone} stereo/mono"
+      },
+      "source2_mode": {
+        "name": "{zone} source 2 mode"
+      },
+      "lowpass_slope": {
+        "name": "{zone} low pass slope"
+      },
+      "highpass_slope": {
+        "name": "{zone} high pass slope"
+      },
+      "limiter": {
+        "name": "{zone} limiter"
+      },
+      "source2": {
+        "name": "{zone} source 2"
+      }
+    },
+    "sensor": {
+      "temperature": {
+        "name": "Temperature"
+      }
+    },
+    "button": {
+      "reboot": {
+        "name": "Reboot"
+      }
+    }
+  },
+  "exceptions": {
+    "command_failed": {
+      "message": "The amplifier rejected the command"
+    },
+    "unknown_source": {
+      "message": "Unknown source {source}"
+    },
+    "unknown_group_member": {
+      "message": "Unknown group member {entity_id}"
+    }
+  },
+  "issues": {
+    "voltage_trigger_mode": {
+      "title": "Amplifier is in Voltage Trigger mode",
+      "description": "The Episode amplifier reported status 701 (Voltage Trigger mode). Home Assistant cannot control zones until you switch the unit to audio mode in the amplifier web UI."
+    }
+  }
+}
