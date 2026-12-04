@@ -219,7 +219,16 @@ class EpisodeZoneNumber(EpisodeEntity, NumberEntity):
     def native_value(self) -> float:
         return self.entity_description.value_fn(self.coordinator.zone(self._index))
 
+    @property
+    def native_max_value(self) -> float:
+        # Turn-on volume cannot exceed max volume on the amp.
+        if self.entity_description.key == "turn_on_volume":
+            return float(self.coordinator.zone(self._index).max_vol)
+        return float(self.entity_description.native_max_value or VOLUME_MAX)
+
     async def async_set_native_value(self, value: float) -> None:
+        if self.entity_description.key == "turn_on_volume":
+            value = min(value, self.native_max_value)
         if self.entity_description.as_int:
             raw = str(int(round(value)))
         else:

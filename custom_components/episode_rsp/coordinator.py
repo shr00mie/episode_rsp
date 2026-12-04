@@ -15,7 +15,12 @@ from aioepisode import (
     ZoneState,
     volume_from_ha,
 )
-from aioepisode.const import OUTPUT_GROUP_MAX, SOURCE_DISCONNECTED
+from aioepisode.const import (
+    OUTPUT_GROUP_MAX,
+    SOURCE_DISCONNECTED,
+    TYPE_SET_MAXVOL,
+    TYPE_SET_TURNONVOL,
+)
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
@@ -60,6 +65,9 @@ class EpisodeCoordinator(DataUpdateCoordinator[AmpState]):
         self.client = client
         self.device_id = f"{client.host}:{client.port}"
         self._zone_entity_ids: dict[int, str] = {}
+        # Last commanded turn-on volumes. Control4 also distrusts get_turnonvol;
+        # some firmware replies mirror maxvol and would couple the two knobs.
+        self._turn_on_cmd: dict[int, int] = {}
 
     @property
     def amp_name(self) -> str:
@@ -194,7 +202,32 @@ class EpisodeCoordinator(DataUpdateCoordinator[AmpState]):
                     continue
                 if zone.source < 0:
                     zone.last_source = old.last_source
+        self._reconcile_turn_on_volumes(state)
         return state
+
+    def _reconcile_turn_on_volumes(self, state: AmpState) -> None:
+        """Keep turn-on distinct from max when get_turnonvol mirrors maxvol."""
+        for zone in state.zones:
+            commanded = self._turn_on_cmd.get(zone.index)
+            if commanded is None:
+                if zone.turn_on_vol != zone.max_vol:
+                    self._turn_on_cmd[zone.index] = zone.turn_on_vol
+                continue
+            commanded = max(0, min(zone.max_vol, commanded))
+            self._turn_on_cmd[zone.index] = commanded
+            if zone.turn_on_vol == commanded:
+                continue
+            if zone.turn_on_vol == zone.max_vol and commanded != zone.max_vol:
+                _LOGGER.debug(
+                    "Zone %s get_turnonvol mirrored max_vol=%s; keeping commanded %s",
+                    zone.index,
+                    zone.max_vol,
+                    commanded,
+                )
+                zone.turn_on_vol = commanded
+                continue
+            # Amp/web UI reported a different non-mirrored value — adopt it.
+            self._turn_on_cmd[zone.index] = zone.turn_on_vol
 
     async def _async_run_command(self, awaitable: Awaitable[None]) -> None:
         try:
@@ -256,9 +289,29 @@ class EpisodeCoordinator(DataUpdateCoordinator[AmpState]):
         await self._async_run_command(self.client.async_set_powerstatus(on))
 
     async def async_set_indexed(self, msg_type: str, index: int, value: str) -> None:
-        await self._async_run_command(
-            self.client.async_set_dsp_field(msg_type, index, value)
-        )
+        if msg_type == TYPE_SET_TURNONVOL and self.data is not None:
+            max_vol = self.zone(index).max_vol
+            clamped = max(0, min(max_vol, int(round(float(value)))))
+            value = str(clamped)
+            self._turn_on_cmd[index] = clamped
+        elif msg_type == TYPE_SET_MAXVOL:
+            new_max = int(round(float(value)))
+            if index in self._turn_on_cmd and self._turn_on_cmd[index] > new_max:
+                self._turn_on_cmd[index] = new_max
+
+        async def _set() -> None:
+            await self.client.async_set_dsp_field(msg_type, index, value)
+            if self.data is not None:
+                zone = self.zone(index)
+                if msg_type == TYPE_SET_MAXVOL:
+                    zone.max_vol = int(round(float(value)))
+                    if zone.turn_on_vol > zone.max_vol:
+                        zone.turn_on_vol = zone.max_vol
+                elif msg_type == TYPE_SET_TURNONVOL:
+                    zone.turn_on_vol = int(round(float(value)))
+                self.async_set_updated_data(self.data)
+
+        await self._async_run_command(_set())
 
     async def async_set_input_trim(self, index: int, value: int) -> None:
         await self._async_run_command(self.client.async_set_input_trim(index, value))
