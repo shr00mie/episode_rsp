@@ -1,6 +1,9 @@
 {
   "domain": "episode_rsp",
   "name": "Episode Amplifier",
+  "categories": [
+    "media_entertainment.speakers_audio"
+  ],
   "codeowners": [
     "@shr00mie"
   ],
