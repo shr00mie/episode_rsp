@@ -19,14 +19,16 @@ from .entity import EpisodeEntity
 
 PARALLEL_UPDATES = 0
 
-SUPPORT_ZONE = (
+SUPPORT_ZONE_BASE = (
     MediaPlayerEntityFeature.VOLUME_MUTE
     | MediaPlayerEntityFeature.VOLUME_SET
     | MediaPlayerEntityFeature.VOLUME_STEP
-    | MediaPlayerEntityFeature.TURN_ON
-    | MediaPlayerEntityFeature.TURN_OFF
     | MediaPlayerEntityFeature.SELECT_SOURCE
     | MediaPlayerEntityFeature.GROUPING
+)
+
+SUPPORT_ZONE_POWER = (
+    MediaPlayerEntityFeature.TURN_ON | MediaPlayerEntityFeature.TURN_OFF
 )
 
 
@@ -46,7 +48,6 @@ class EpisodeZoneMediaPlayer(EpisodeEntity, MediaPlayerEntity):
     """One stereo output as a speaker zone."""
 
     _attr_device_class = MediaPlayerDeviceClass.SPEAKER
-    _attr_supported_features = SUPPORT_ZONE
     _attr_translation_key = "zone"
 
     def __init__(self, coordinator: EpisodeCoordinator, index: int) -> None:
@@ -58,6 +59,13 @@ class EpisodeZoneMediaPlayer(EpisodeEntity, MediaPlayerEntity):
     async def async_added_to_hass(self) -> None:
         await super().async_added_to_hass()
         self.coordinator.register_zone_entity(self._index, self.entity_id)
+
+    @property
+    def supported_features(self) -> MediaPlayerEntityFeature:
+        features = SUPPORT_ZONE_BASE
+        if self.coordinator.manual_power_controls:
+            features |= SUPPORT_ZONE_POWER
+        return features
 
     @property
     def state(self) -> MediaPlayerState:
@@ -104,9 +112,13 @@ class EpisodeZoneMediaPlayer(EpisodeEntity, MediaPlayerEntity):
         await self.coordinator.async_select_source(self._index, source)
 
     async def async_turn_on(self) -> None:
+        if not self.coordinator.manual_power_controls:
+            return
         await self.coordinator.async_turn_zone_on(self._index)
 
     async def async_turn_off(self) -> None:
+        if not self.coordinator.manual_power_controls:
+            return
         await self.coordinator.async_turn_zone_off(self._index)
 
     async def async_join_players(self, group_members: list[str]) -> None:

@@ -220,15 +220,25 @@ class EpisodeZoneNumber(EpisodeEntity, NumberEntity):
         return self.entity_description.value_fn(self.coordinator.zone(self._index))
 
     @property
+    def native_min_value(self) -> float:
+        if self.entity_description.key in ("max_volume", "turn_on_volume"):
+            return float(VOLUME_MIN)
+        return float(self.entity_description.native_min_value or 0)
+
+    @property
     def native_max_value(self) -> float:
-        # Turn-on volume cannot exceed max volume on the amp.
+        # Max volume is always 0–100. Turn-on volume is capped at current max.
+        if self.entity_description.key == "max_volume":
+            return float(VOLUME_MAX)
         if self.entity_description.key == "turn_on_volume":
             return float(self.coordinator.zone(self._index).max_vol)
         return float(self.entity_description.native_max_value or VOLUME_MAX)
 
     async def async_set_native_value(self, value: float) -> None:
-        if self.entity_description.key == "turn_on_volume":
-            value = min(value, self.native_max_value)
+        if self.entity_description.key == "max_volume":
+            value = max(VOLUME_MIN, min(VOLUME_MAX, value))
+        elif self.entity_description.key == "turn_on_volume":
+            value = max(VOLUME_MIN, min(self.native_max_value, value))
         if self.entity_description.as_int:
             raw = str(int(round(value)))
         else:

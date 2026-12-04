@@ -20,6 +20,8 @@ from aioepisode.const import (
     SOURCE_DISCONNECTED,
     TYPE_SET_MAXVOL,
     TYPE_SET_TURNONVOL,
+    VOLUME_MAX,
+    VOLUME_MIN,
 )
 
 from homeassistant.config_entries import ConfigEntry
@@ -98,6 +100,13 @@ class EpisodeCoordinator(DataUpdateCoordinator[AmpState]):
         return self.config_entry.options.get(
             CONF_STANDBY_WHEN_ALL_OFF, DEFAULT_STANDBY_WHEN_ALL_OFF
         )
+
+    @property
+    def manual_power_controls(self) -> bool:
+        """Expose amp/zone power only in Power Button mode."""
+        if self.data is None:
+            return True
+        return self.data.manual_power_controls
 
     def register_zone_entity(self, index: int, entity_id: str) -> None:
         """Map a zone index to its media_player entity_id for grouping."""
@@ -263,6 +272,11 @@ class EpisodeCoordinator(DataUpdateCoordinator[AmpState]):
         await self._async_run_command(_select())
 
     async def async_turn_zone_on(self, index: int) -> None:
+        if not self.manual_power_controls:
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="power_mode_automatic",
+            )
         zone = self.zone(index)
         source = zone.last_source if zone.last_source >= 0 else 0
 
@@ -274,6 +288,12 @@ class EpisodeCoordinator(DataUpdateCoordinator[AmpState]):
         await self._async_run_command(_on())
 
     async def async_turn_zone_off(self, index: int) -> None:
+        if not self.manual_power_controls:
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="power_mode_automatic",
+            )
+
         async def _off() -> None:
             await self.client.async_set_mute(index, True)
             await self.client.async_set_source(index, SOURCE_DISCONNECTED)
@@ -286,16 +306,22 @@ class EpisodeCoordinator(DataUpdateCoordinator[AmpState]):
         await self._async_run_command(_off())
 
     async def async_set_amp_power(self, on: bool) -> None:
+        if not self.manual_power_controls:
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="power_mode_automatic",
+            )
         await self._async_run_command(self.client.async_set_powerstatus(on))
 
     async def async_set_indexed(self, msg_type: str, index: int, value: str) -> None:
         if msg_type == TYPE_SET_TURNONVOL and self.data is not None:
             max_vol = self.zone(index).max_vol
-            clamped = max(0, min(max_vol, int(round(float(value)))))
+            clamped = max(VOLUME_MIN, min(max_vol, int(round(float(value)))))
             value = str(clamped)
             self._turn_on_cmd[index] = clamped
         elif msg_type == TYPE_SET_MAXVOL:
-            new_max = int(round(float(value)))
+            new_max = max(VOLUME_MIN, min(VOLUME_MAX, int(round(float(value)))))
+            value = str(new_max)
             if index in self._turn_on_cmd and self._turn_on_cmd[index] > new_max:
                 self._turn_on_cmd[index] = new_max
 

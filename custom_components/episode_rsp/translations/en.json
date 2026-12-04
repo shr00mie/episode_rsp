@@ -193,6 +193,9 @@
     },
     "unknown_group_member": {
       "message": "Unknown group member {entity_id}"
+    },
+    "power_mode_automatic": {
+      "message": "Amplifier power is controlled by Voltage Trigger or Audio Sense; switch Power Mode to Power Button in the amp web UI to control power from Home Assistant"
     }
   },
   "issues": {

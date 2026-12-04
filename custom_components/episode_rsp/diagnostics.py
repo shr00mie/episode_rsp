@@ -27,6 +27,8 @@ async def async_get_config_entry_diagnostics(
             "model": data.model,
             "power_on": data.power_on,
             "standby": data.standby,
+            "auto_mode": data.auto_mode,
+            "manual_power_controls": data.manual_power_controls,
             "temperature": data.temperature,
             "ip": data.ip,
             "last_status": data.last_status,

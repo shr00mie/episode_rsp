@@ -16,7 +16,8 @@ from aioepisode.models import ZoneState
 
 from homeassistant.components.switch import SwitchEntity, SwitchEntityDescription
 from homeassistant.const import EntityCategory
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from . import EpisodeConfigEntry
@@ -91,7 +92,7 @@ async def async_setup_entry(
 
 
 class EpisodePowerSwitch(EpisodeEntity, SwitchEntity):
-    """Device-wide amplifier power."""
+    """Device-wide amplifier power (Power Button mode only)."""
 
     _attr_translation_key = "power"
 
@@ -99,14 +100,44 @@ class EpisodePowerSwitch(EpisodeEntity, SwitchEntity):
         super().__init__(coordinator)
         self._attr_unique_id = f"{coordinator.device_id}_power"
 
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        self._async_update_visibility()
+        self.async_on_remove(
+            self.coordinator.async_add_listener(self._async_update_visibility)
+        )
+
+    @callback
+    def _async_update_visibility(self) -> None:
+        """Hide amp power when Voltage Trigger or Audio Sense owns power."""
+        registry = er.async_get(self.hass)
+        entry = registry.async_get(self.entity_id)
+        if entry is None:
+            return
+        manual = self.coordinator.manual_power_controls
+        if manual and entry.hidden_by is er.RegistryEntryHider.INTEGRATION:
+            registry.async_update_entity(self.entity_id, hidden_by=None)
+        elif not manual and entry.hidden_by is None:
+            registry.async_update_entity(
+                self.entity_id, hidden_by=er.RegistryEntryHider.INTEGRATION
+            )
+
+    @property
+    def available(self) -> bool:
+        return super().available and self.coordinator.manual_power_controls
+
     @property
     def is_on(self) -> bool:
         return self.coordinator.data.power_on and not self.coordinator.data.standby
 
     async def async_turn_on(self, **kwargs: object) -> None:
+        if not self.coordinator.manual_power_controls:
+            return
         await self.coordinator.async_set_amp_power(True)
 
     async def async_turn_off(self, **kwargs: object) -> None:
+        if not self.coordinator.manual_power_controls:
+            return
         await self.coordinator.async_set_amp_power(False)
 
 
