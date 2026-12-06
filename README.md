@@ -7,15 +7,22 @@ Library: [`aioepisode`](https://pypi.org/project/aioepisode/) (pinned in `manife
 
 ## Install via Marketplace
 
+<!--hide from marketplace:start-->
+[![Open your Home Assistant instance and show the Marketplace repository.](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=shr00mie&repository=episode_rsp&category=integration)
+
+Or:
+<!--hide from marketplace:end-->
+
 1. Open **Settings → Marketplace**.
 2. Accept the community-content warning if prompted.
 3. Choose **Add from link** and paste:
 
    `https://github.com/shr00mie/episode_rsp`
 
-4. Download / install the latest release, then add **Episode Amplifier** under **Settings → Devices & services**.
+4. Set the type to **Integration**, then download / install the latest release.
+5. Add **Episode Amplifier** under **Settings → Devices & services** (host, credentials; model is auto-detected with a manual override).
 
-Home Assistant installs `aioepisode` from the requirement pinned in the integration manifest (PyPI preferred; git tag until trusted publishing is configured). A restart may be required after updates.
+Home Assistant installs `aioepisode` from the requirement pinned in the integration manifest. A restart may be required after updates.
 
 ## Supported models
 
@@ -27,6 +34,21 @@ Home Assistant installs `aioepisode` from the requirement pinned in the integrat
 | EA-RSP-16D-100 | 8 |
 
 After host and credentials, the integration auto-detects topology from the API and lets you override the model.
+
+## Companion dashboard card
+
+For a multi-zone mixer UI (power/mute, volume, source, output groups), install the **[Episode Amp Card](https://github.com/shr00mie/episode-amp-card)** Dashboard plugin from Marketplace.
+
+<img src="README-assets/preview.png" alt="Episode Amp Card preview" width="521" height="547" />
+
+Lovelace type: `custom:episode-amp-card`
+
+```yaml
+type: custom:episode-amp-card
+entity: media_player.your_zone
+```
+
+See the [card repository](https://github.com/shr00mie/episode-amp-card) for install steps and layout tips.
 
 ## Issues
 
