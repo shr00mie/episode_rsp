@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
-from collections.abc import Awaitable
+from collections.abc import Awaitable, Callable, Coroutine
 from datetime import timedelta
+from time import monotonic
+from typing import Any, Literal
 import asyncio
 import logging
 
@@ -11,15 +13,24 @@ from aioepisode import (
     AmpState,
     EpisodeAuthError,
     EpisodeClient,
+    EpisodeCommandError,
     EpisodeError,
     EpisodeVoltageTriggerError,
     ZoneState,
+    parse_bool01,
+    parse_indexed_map,
     volume_from_ha,
 )
 from aioepisode.const import (
+    ATTR_VALUE,
     OUTPUT_GROUP_MAX,
     OUTPUT_GROUPS,
     SOURCE_DISCONNECTED,
+    STATUS_STANDBY,
+    TYPE_GET_MUTEOUTPUT,
+    TYPE_GET_OUTPUTGROUP,
+    TYPE_GET_OUTPUTSOURCE1,
+    TYPE_GET_OUTPUTVOL,
     TYPE_SET_MAXVOL,
     TYPE_SET_TURNONVOL,
     VOLUME_MAX,
@@ -42,8 +53,11 @@ from .const import (
     DEFAULT_MODEL,
     DEFAULT_STANDBY_WHEN_ALL_OFF,
     DOMAIN,
+    FULL_SCAN_INTERVAL_SECONDS,
     SCAN_INTERVAL_SECONDS,
 )
+
+ConfirmKind = Literal["volumes", "mutes", "sources", "groups", "runtime", "full"]
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -72,7 +86,8 @@ class EpisodeCoordinator(DataUpdateCoordinator[AmpState]):
         # Last commanded turn-on volumes. Control4 also distrusts get_turnonvol;
         # some firmware replies mirror maxvol and would couple the two knobs.
         self._turn_on_cmd: dict[int, int] = {}
-        self._debounced_refresh: asyncio.TimerHandle | None = None
+        self._debounced_confirm: dict[str, asyncio.TimerHandle] = {}
+        self._last_full_poll = 0.0
 
     @property
     def amp_name(self) -> str:
@@ -194,13 +209,15 @@ class EpisodeCoordinator(DataUpdateCoordinator[AmpState]):
 
     async def _async_update_data(self) -> AmpState:
         previous = self.data
+        need_full = (
+            previous is None
+            or (monotonic() - self._last_full_poll) >= FULL_SCAN_INTERVAL_SECONDS
+        )
         try:
-            state = await self.client.async_poll(
-                include_dsp=self.enable_dsp,
-                zone_count=self.zone_count,
-                input_count=self.input_count,
-                model=self.model,
-            )
+            if need_full:
+                state = await self._async_full_poll(previous)
+            else:
+                state = await self._async_runtime_poll(previous)
         except EpisodeAuthError as err:
             raise ConfigEntryAuthFailed("Invalid credentials") from err
         except EpisodeVoltageTriggerError as err:
@@ -216,6 +233,15 @@ class EpisodeCoordinator(DataUpdateCoordinator[AmpState]):
         except EpisodeError as err:
             raise UpdateFailed(str(err)) from err
         ir.async_delete_issue(self.hass, DOMAIN, "voltage_trigger_mode")
+        return state
+
+    async def _async_full_poll(self, previous: AmpState | None) -> AmpState:
+        state = await self.client.async_poll(
+            include_dsp=self.enable_dsp,
+            zone_count=self.zone_count,
+            input_count=self.input_count,
+            model=self.model,
+        )
         if previous is not None:
             for zone in state.zones:
                 try:
@@ -225,7 +251,126 @@ class EpisodeCoordinator(DataUpdateCoordinator[AmpState]):
                 if zone.source < 0:
                     zone.last_source = old.last_source
         self._reconcile_turn_on_volumes(state)
+        self._last_full_poll = monotonic()
         return state
+
+    async def _async_fetch_power(self) -> tuple[bool, bool]:
+        try:
+            power_on = await self.client.async_get_powerstatus()
+            standby = self.client.last_status == STATUS_STANDBY
+        except EpisodeCommandError as err:
+            if err.status == STATUS_STANDBY:
+                return False, True
+            raise
+        return power_on and not standby, standby
+
+    async def _async_fetch_indexed(self, msg_type: str) -> dict[int, str]:
+        payload = (await self.client.async_get(msg_type)).get(ATTR_VALUE)
+        return parse_indexed_map(payload)
+
+    def _apply_volumes(self, state: AmpState, volumes: dict[int, str]) -> None:
+        for zone in state.zones:
+            raw = volumes.get(zone.index)
+            if raw is None:
+                continue
+            try:
+                zone.volume = int(float(raw))
+            except ValueError:
+                continue
+
+    def _apply_mutes(self, state: AmpState, mutes: dict[int, str]) -> None:
+        for zone in state.zones:
+            raw = mutes.get(zone.index)
+            if raw is None:
+                continue
+            zone.muted = parse_bool01(raw)
+
+    def _apply_sources(self, state: AmpState, sources: dict[int, str]) -> None:
+        for zone in state.zones:
+            raw = sources.get(zone.index)
+            if raw is None:
+                continue
+            try:
+                source = int(raw)
+            except ValueError:
+                source = SOURCE_DISCONNECTED
+            if source >= 0:
+                zone.last_source = source
+            zone.source = source
+
+    def _apply_groups(self, state: AmpState, groups: dict[int, str]) -> None:
+        for zone in state.zones:
+            raw = groups.get(zone.index)
+            if raw is None:
+                continue
+            try:
+                group = int(raw)
+            except ValueError:
+                continue
+            zone.output_group = max(0, min(OUTPUT_GROUP_MAX, group))
+
+    async def _async_runtime_poll(self, previous: AmpState) -> AmpState:
+        """Light poll: power + volume/mute/source/group only."""
+        power_on, standby = await self._async_fetch_power()
+        volumes = await self._async_fetch_indexed(TYPE_GET_OUTPUTVOL)
+        mutes = await self._async_fetch_indexed(TYPE_GET_MUTEOUTPUT)
+        sources = await self._async_fetch_indexed(TYPE_GET_OUTPUTSOURCE1)
+        groups = await self._async_fetch_indexed(TYPE_GET_OUTPUTGROUP)
+
+        previous.power_on = power_on
+        previous.standby = standby
+        previous.last_status = self.client.last_status
+        previous.last_type = self.client.last_type
+        self._apply_volumes(previous, volumes)
+        self._apply_mutes(previous, mutes)
+        self._apply_sources(previous, sources)
+        self._apply_groups(previous, groups)
+        return previous
+
+    async def _async_confirm_volumes(self) -> None:
+        if self.data is None:
+            return
+        volumes = await self._async_fetch_indexed(TYPE_GET_OUTPUTVOL)
+        self._apply_volumes(self.data, volumes)
+        self._publish_optimistic()
+
+    async def _async_confirm_mutes(self) -> None:
+        if self.data is None:
+            return
+        mutes = await self._async_fetch_indexed(TYPE_GET_MUTEOUTPUT)
+        self._apply_mutes(self.data, mutes)
+        self._publish_optimistic()
+
+    async def _async_confirm_sources(self) -> None:
+        if self.data is None:
+            return
+        power_on, standby = await self._async_fetch_power()
+        sources = await self._async_fetch_indexed(TYPE_GET_OUTPUTSOURCE1)
+        mutes = await self._async_fetch_indexed(TYPE_GET_MUTEOUTPUT)
+        self.data.power_on = power_on
+        self.data.standby = standby
+        self._apply_sources(self.data, sources)
+        self._apply_mutes(self.data, mutes)
+        self._publish_optimistic()
+
+    async def _async_confirm_groups(self) -> None:
+        if self.data is None:
+            return
+        groups = await self._async_fetch_indexed(TYPE_GET_OUTPUTGROUP)
+        sources = await self._async_fetch_indexed(TYPE_GET_OUTPUTSOURCE1)
+        self._apply_groups(self.data, groups)
+        self._apply_sources(self.data, sources)
+        self._publish_optimistic()
+
+    async def _async_confirm_runtime(self) -> None:
+        if self.data is None:
+            return
+        await self._async_runtime_poll(self.data)
+        self._publish_optimistic()
+
+    async def _async_confirm_full(self) -> None:
+        self._last_full_poll = 0.0
+        await self.async_request_refresh()
 
     def _reconcile_turn_on_volumes(self, state: AmpState) -> None:
         """Keep turn-on distinct from max when get_turnonvol mirrors maxvol."""
@@ -256,26 +401,34 @@ class EpisodeCoordinator(DataUpdateCoordinator[AmpState]):
         if self.data is not None:
             self.async_set_updated_data(self.data)
 
-    def _schedule_refresh(self, delay: float = 0.4) -> None:
-        """Debounce full amp polls so rapid commands do not stack TCP GETs."""
-        if self._debounced_refresh is not None:
-            self._debounced_refresh.cancel()
-            self._debounced_refresh = None
+    def _schedule_confirm(self, kind: ConfirmKind, delay: float = 0.25) -> None:
+        """Debounce a targeted confirm GET for the aspect that changed."""
+        confirmers: dict[ConfirmKind, Callable[[], Coroutine[Any, Any, None]]] = {
+            "volumes": self._async_confirm_volumes,
+            "mutes": self._async_confirm_mutes,
+            "sources": self._async_confirm_sources,
+            "groups": self._async_confirm_groups,
+            "runtime": self._async_confirm_runtime,
+            "full": self._async_confirm_full,
+        }
+        pending = self._debounced_confirm.pop(kind, None)
+        if pending is not None:
+            pending.cancel()
 
         def _fire() -> None:
-            self._debounced_refresh = None
+            self._debounced_confirm.pop(kind, None)
             self.hass.async_create_task(
-                self.async_request_refresh(),
-                name=f"{DOMAIN}_post_command_refresh",
+                confirmers[kind](),
+                name=f"{DOMAIN}_confirm_{kind}",
             )
 
-        self._debounced_refresh = self.hass.loop.call_later(delay, _fire)
+        self._debounced_confirm[kind] = self.hass.loop.call_later(delay, _fire)
 
     async def _async_run_command(
         self,
         awaitable: Awaitable[None],
         *,
-        refresh: bool = True,
+        confirm: ConfirmKind | None = "runtime",
     ) -> None:
         try:
             await awaitable
@@ -286,9 +439,8 @@ class EpisodeCoordinator(DataUpdateCoordinator[AmpState]):
                 translation_domain=DOMAIN,
                 translation_key="command_failed",
             ) from err
-        if refresh:
-            # Full poll is many sequential GETs; never await it inline per command.
-            self._schedule_refresh()
+        if confirm is not None:
+            self._schedule_confirm(confirm)
 
     async def async_set_volume(self, index: int, ha_level: float) -> None:
         volume = volume_from_ha(ha_level)
@@ -298,9 +450,7 @@ class EpisodeCoordinator(DataUpdateCoordinator[AmpState]):
             self.zone(index).volume = volume
             self._publish_optimistic()
 
-        # Optimistic publish is enough; 1s scan confirms. Avoid poll storms
-        # while a fader is dragged (many volume_set calls).
-        await self._async_run_command(_set(), refresh=False)
+        await self._async_run_command(_set(), confirm="volumes")
 
     async def async_volume_step(self, index: int, up: bool) -> None:
         async def _step() -> None:
@@ -312,7 +462,7 @@ class EpisodeCoordinator(DataUpdateCoordinator[AmpState]):
             )
             self._publish_optimistic()
 
-        await self._async_run_command(_step(), refresh=False)
+        await self._async_run_command(_step(), confirm="volumes")
 
     async def async_set_mute(self, index: int, muted: bool) -> None:
         async def _mute() -> None:
@@ -320,7 +470,7 @@ class EpisodeCoordinator(DataUpdateCoordinator[AmpState]):
             self.zone(index).muted = muted
             self._publish_optimistic()
 
-        await self._async_run_command(_mute())
+        await self._async_run_command(_mute(), confirm="mutes")
 
     async def async_select_source(self, index: int, source_name: str) -> None:
         source = self.source_index_for_name(source_name)
@@ -341,7 +491,7 @@ class EpisodeCoordinator(DataUpdateCoordinator[AmpState]):
             self.data.standby = False
             self._publish_optimistic()
 
-        await self._async_run_command(_select())
+        await self._async_run_command(_select(), confirm="sources")
 
     async def async_turn_zone_on(self, index: int) -> None:
         if not self.manual_power_controls:
@@ -362,7 +512,7 @@ class EpisodeCoordinator(DataUpdateCoordinator[AmpState]):
             self.data.standby = False
             self._publish_optimistic()
 
-        await self._async_run_command(_on())
+        await self._async_run_command(_on(), confirm="sources")
 
     async def async_turn_zone_off(self, index: int) -> None:
         if not self.manual_power_controls:
@@ -386,7 +536,7 @@ class EpisodeCoordinator(DataUpdateCoordinator[AmpState]):
                 self.data.standby = True
             self._publish_optimistic()
 
-        await self._async_run_command(_off())
+        await self._async_run_command(_off(), confirm="runtime")
 
     async def async_set_amp_power(self, on: bool) -> None:
         if not self.manual_power_controls:
@@ -401,7 +551,7 @@ class EpisodeCoordinator(DataUpdateCoordinator[AmpState]):
             self.data.standby = not on
             self._publish_optimistic()
 
-        await self._async_run_command(_power())
+        await self._async_run_command(_power(), confirm="runtime")
 
     async def async_set_indexed(self, msg_type: str, index: int, value: str) -> None:
         if msg_type == TYPE_SET_TURNONVOL and self.data is not None:
@@ -427,10 +577,13 @@ class EpisodeCoordinator(DataUpdateCoordinator[AmpState]):
                     zone.turn_on_vol = int(round(float(value)))
                 self.async_set_updated_data(self.data)
 
-        await self._async_run_command(_set())
+        await self._async_run_command(_set(), confirm=None)
 
     async def async_set_input_trim(self, index: int, value: int) -> None:
-        await self._async_run_command(self.client.async_set_input_trim(index, value))
+        await self._async_run_command(
+            self.client.async_set_input_trim(index, value),
+            confirm=None,
+        )
 
     async def async_join_zones(self, index: int, member_entity_ids: list[str]) -> None:
         """Assign listed zones (plus self) to this zone's amp output group."""
@@ -443,11 +596,14 @@ class EpisodeCoordinator(DataUpdateCoordinator[AmpState]):
         async def _join() -> None:
             for zone_index in sorted(indexes):
                 await self.client.async_set_output_group(zone_index, target_group)
+                self.zone(zone_index).output_group = target_group
                 # Joiners adopt the host zone's source.
                 if zone_index != index:
                     await self.client.async_set_source(zone_index, target_source)
+                    self.zone(zone_index).source = target_source
+            self._publish_optimistic()
 
-        await self._async_run_command(_join())
+        await self._async_run_command(_join(), confirm="groups")
 
     async def async_unjoin_zone(self, index: int) -> None:
         """Move a zone onto its own amp output-group letter."""
@@ -455,8 +611,10 @@ class EpisodeCoordinator(DataUpdateCoordinator[AmpState]):
 
         async def _unjoin() -> None:
             await self.client.async_set_output_group(index, solo_group)
+            self.zone(index).output_group = solo_group
+            self._publish_optimistic()
 
-        await self._async_run_command(_unjoin())
+        await self._async_run_command(_unjoin(), confirm="groups")
 
     async def async_set_output_group_label(self, index: int, label: str) -> None:
         """Move a zone to amp output-group letter A–F; adopt peer source if any."""
@@ -487,7 +645,7 @@ class EpisodeCoordinator(DataUpdateCoordinator[AmpState]):
                 zone.source = peer.source
             self._publish_optimistic()
 
-        await self._async_run_command(_set_group())
+        await self._async_run_command(_set_group(), confirm="groups")
 
     async def async_reboot(self) -> None:
-        await self._async_run_command(self.client.async_reboot())
+        await self._async_run_command(self.client.async_reboot(), confirm="full")

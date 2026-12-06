@@ -29,8 +29,9 @@ CONF_ENABLE_DSP_CONTROLS: Final = "enable_dsp_controls"
 DEFAULT_STANDBY_WHEN_ALL_OFF: Final = True
 DEFAULT_ENABLE_DSP_CONTROLS: Final = False
 
-# Amp has no push. 1s is enough for local TCP; commands publish optimistically
-# and only debounce a confirming poll (full polls are many sequential GETs).
+# Amp has no push. Background ticks use a light runtime GET set; a full multi-GET
+# poll (names / zone config / optional DSP) runs on FULL_SCAN_INTERVAL_SECONDS.
 SCAN_INTERVAL_SECONDS: Final = 1
+FULL_SCAN_INTERVAL_SECONDS: Final = 30
 
 MANUFACTURER: Final = "Episode"
