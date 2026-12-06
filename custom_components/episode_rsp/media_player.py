@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
+from typing import Any
+
+import voluptuous as vol
 from aioepisode import volume_to_ha
+from aioepisode.const import OUTPUT_GROUPS
 
 from homeassistant.components.media_player import (
     MediaPlayerDeviceClass,
@@ -11,6 +15,7 @@ from homeassistant.components.media_player import (
     MediaPlayerState,
 )
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import config_validation as cv, entity_platform
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from . import EpisodeConfigEntry
@@ -31,6 +36,9 @@ SUPPORT_ZONE_POWER = (
     MediaPlayerEntityFeature.TURN_ON | MediaPlayerEntityFeature.TURN_OFF
 )
 
+SERVICE_SET_OUTPUT_GROUP = "set_output_group"
+ATTR_GROUP = "group"
+
 
 async def async_setup_entry(
     hass: HomeAssistant,
@@ -41,6 +49,19 @@ async def async_setup_entry(
     coordinator = entry.runtime_data
     async_add_entities(
         EpisodeZoneMediaPlayer(coordinator, zone.index) for zone in coordinator.data.zones
+    )
+
+    platform = entity_platform.async_get_current_platform()
+    platform.async_register_entity_service(
+        SERVICE_SET_OUTPUT_GROUP,
+        {
+            vol.Required(ATTR_GROUP): vol.All(
+                cv.string,
+                vol.Upper,
+                vol.In(list(OUTPUT_GROUPS)),
+            )
+        },
+        "async_set_output_group",
     )
 
 
@@ -96,6 +117,17 @@ class EpisodeZoneMediaPlayer(EpisodeEntity, MediaPlayerEntity):
         members = self.coordinator.group_member_entity_ids(self._index)
         return members or None
 
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        zone = self.coordinator.zone(self._index)
+        label = self.coordinator.output_group_label(zone.output_group)
+        return {
+            "episode_zone_index": self._index,
+            "episode_zone_name": zone.name,
+            "episode_output_group": zone.output_group,
+            "episode_output_group_label": label,
+        }
+
     async def async_set_volume_level(self, volume: float) -> None:
         await self.coordinator.async_set_volume(self._index, volume)
 
@@ -126,3 +158,7 @@ class EpisodeZoneMediaPlayer(EpisodeEntity, MediaPlayerEntity):
 
     async def async_unjoin_player(self) -> None:
         await self.coordinator.async_unjoin_zone(self._index)
+
+    async def async_set_output_group(self, group: str) -> None:
+        """Entity service: move this zone to amp output-group letter A–F."""
+        await self.coordinator.async_set_output_group_label(self._index, group)

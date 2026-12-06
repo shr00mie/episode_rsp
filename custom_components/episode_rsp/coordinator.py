@@ -17,6 +17,7 @@ from aioepisode import (
 )
 from aioepisode.const import (
     OUTPUT_GROUP_MAX,
+    OUTPUT_GROUPS,
     SOURCE_DISCONNECTED,
     TYPE_SET_MAXVOL,
     TYPE_SET_TURNONVOL,
@@ -160,16 +161,19 @@ class EpisodeCoordinator(DataUpdateCoordinator[AmpState]):
         return self.data.zone(index)
 
     def source_list(self) -> list[str]:
-        return [item.name for item in self.data.inputs]
+        """Input names plus None for a disconnected zone source."""
+        return ["None", *[item.name for item in self.data.inputs]]
 
     def source_name(self, zone: ZoneState) -> str | None:
         if zone.source < 0:
-            return None
+            return "None"
         if zone.source >= len(self.data.inputs):
             return f"Input {zone.source + 1}"
         return self.data.inputs[zone.source].name
 
     def source_index_for_name(self, name: str) -> int:
+        if name == "None":
+            return SOURCE_DISCONNECTED
         for item in self.data.inputs:
             if item.name == name:
                 return item.index
@@ -178,6 +182,13 @@ class EpisodeCoordinator(DataUpdateCoordinator[AmpState]):
             translation_key="unknown_source",
             translation_placeholders={"source": name},
         )
+
+    @staticmethod
+    def output_group_label(group: int) -> str:
+        for label, value in OUTPUT_GROUPS.items():
+            if value == group:
+                return label
+        return "A"
 
     async def _async_update_data(self) -> AmpState:
         previous = self.data
@@ -265,6 +276,9 @@ class EpisodeCoordinator(DataUpdateCoordinator[AmpState]):
         source = self.source_index_for_name(source_name)
 
         async def _select() -> None:
+            if source == SOURCE_DISCONNECTED:
+                await self.client.async_set_source(index, SOURCE_DISCONNECTED)
+                return
             await self.client.async_set_powerstatus(True)
             await self.client.async_set_source(index, source)
             await self.client.async_set_mute(index, False)
@@ -345,6 +359,7 @@ class EpisodeCoordinator(DataUpdateCoordinator[AmpState]):
     async def async_join_zones(self, index: int, member_entity_ids: list[str]) -> None:
         """Assign listed zones (plus self) to this zone's amp output group."""
         target_group = self.zone(index).output_group
+        target_source = self.zone(index).source
         indexes = {index}
         for entity_id in member_entity_ids:
             indexes.add(self.zone_index_for_entity_id(entity_id))
@@ -352,6 +367,9 @@ class EpisodeCoordinator(DataUpdateCoordinator[AmpState]):
         async def _join() -> None:
             for zone_index in sorted(indexes):
                 await self.client.async_set_output_group(zone_index, target_group)
+                # Joiners adopt the host zone's source.
+                if zone_index != index:
+                    await self.client.async_set_source(zone_index, target_source)
 
         await self._async_run_command(_join())
 
@@ -363,6 +381,33 @@ class EpisodeCoordinator(DataUpdateCoordinator[AmpState]):
             await self.client.async_set_output_group(index, solo_group)
 
         await self._async_run_command(_unjoin())
+
+    async def async_set_output_group_label(self, index: int, label: str) -> None:
+        """Move a zone to amp output-group letter A–F; adopt peer source if any."""
+        try:
+            group = OUTPUT_GROUPS[label.upper()]
+        except KeyError as err:
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="unknown_output_group",
+                translation_placeholders={"group": label},
+            ) from err
+
+        peer = next(
+            (
+                zone
+                for zone in self.data.zones
+                if zone.index != index and zone.output_group == group
+            ),
+            None,
+        )
+
+        async def _set_group() -> None:
+            await self.client.async_set_output_group(index, group)
+            if peer is not None:
+                await self.client.async_set_source(index, peer.source)
+
+        await self._async_run_command(_set_group())
 
     async def async_reboot(self) -> None:
         await self._async_run_command(self.client.async_reboot())

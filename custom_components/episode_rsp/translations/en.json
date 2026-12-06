@@ -184,6 +184,18 @@
       }
     }
   },
+  "services": {
+    "set_output_group": {
+      "name": "Set output group",
+      "description": "Assign a zone media player to amp output-group letter A–F. Joining an occupied group also adopts that group's source.",
+      "fields": {
+        "group": {
+          "name": "Group",
+          "description": "Amp output-group letter (A–F)."
+        }
+      }
+    }
+  },
   "exceptions": {
     "command_failed": {
       "message": "The amplifier rejected the command"
@@ -193,6 +205,9 @@
     },
     "unknown_group_member": {
       "message": "Unknown group member {entity_id}"
+    },
+    "unknown_output_group": {
+      "message": "Unknown output group {group}"
     },
     "power_mode_automatic": {
       "message": "Amplifier power is controlled by Voltage Trigger or Audio Sense; switch Power Mode to Power Button in the amp web UI to control power from Home Assistant"

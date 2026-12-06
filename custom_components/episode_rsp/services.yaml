@@ -1,0 +1,18 @@
+set_output_group:
+  target:
+    entity:
+      domain: media_player
+      integration: episode_rsp
+  fields:
+    group:
+      required: true
+      example: "A"
+      selector:
+        select:
+          options:
+            - "A"
+            - "B"
+            - "C"
+            - "D"
+            - "E"
+            - "F"
