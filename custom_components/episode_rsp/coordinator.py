@@ -249,6 +249,11 @@ class EpisodeCoordinator(DataUpdateCoordinator[AmpState]):
             # Amp/web UI reported a different non-mirrored value — adopt it.
             self._turn_on_cmd[zone.index] = zone.turn_on_vol
 
+    def _publish_optimistic(self) -> None:
+        """Push in-memory amp state to entities before the next full poll."""
+        if self.data is not None:
+            self.async_set_updated_data(self.data)
+
     async def _async_run_command(self, awaitable: Awaitable[None]) -> None:
         try:
             await awaitable
@@ -262,26 +267,53 @@ class EpisodeCoordinator(DataUpdateCoordinator[AmpState]):
         await self.async_request_refresh()
 
     async def async_set_volume(self, index: int, ha_level: float) -> None:
-        await self._async_run_command(
-            self.client.async_set_output_volume(index, volume_from_ha(ha_level))
-        )
+        volume = volume_from_ha(ha_level)
+
+        async def _set() -> None:
+            await self.client.async_set_output_volume(index, volume)
+            self.zone(index).volume = volume
+            self._publish_optimistic()
+
+        await self._async_run_command(_set())
 
     async def async_volume_step(self, index: int, up: bool) -> None:
-        await self._async_run_command(self.client.async_volume_step(index, up))
+        async def _step() -> None:
+            await self.client.async_volume_step(index, up)
+            zone = self.zone(index)
+            zone.volume = max(
+                VOLUME_MIN,
+                min(VOLUME_MAX, zone.volume + (1 if up else -1)),
+            )
+            self._publish_optimistic()
+
+        await self._async_run_command(_step())
 
     async def async_set_mute(self, index: int, muted: bool) -> None:
-        await self._async_run_command(self.client.async_set_mute(index, muted))
+        async def _mute() -> None:
+            await self.client.async_set_mute(index, muted)
+            self.zone(index).muted = muted
+            self._publish_optimistic()
+
+        await self._async_run_command(_mute())
 
     async def async_select_source(self, index: int, source_name: str) -> None:
         source = self.source_index_for_name(source_name)
 
         async def _select() -> None:
+            zone = self.zone(index)
             if source == SOURCE_DISCONNECTED:
                 await self.client.async_set_source(index, SOURCE_DISCONNECTED)
+                zone.source = SOURCE_DISCONNECTED
+                self._publish_optimistic()
                 return
             await self.client.async_set_powerstatus(True)
             await self.client.async_set_source(index, source)
             await self.client.async_set_mute(index, False)
+            zone.source = source
+            zone.muted = False
+            self.data.power_on = True
+            self.data.standby = False
+            self._publish_optimistic()
 
         await self._async_run_command(_select())
 
@@ -404,8 +436,12 @@ class EpisodeCoordinator(DataUpdateCoordinator[AmpState]):
 
         async def _set_group() -> None:
             await self.client.async_set_output_group(index, group)
+            zone = self.zone(index)
+            zone.output_group = group
             if peer is not None:
                 await self.client.async_set_source(index, peer.source)
+                zone.source = peer.source
+            self._publish_optimistic()
 
         await self._async_run_command(_set_group())
 

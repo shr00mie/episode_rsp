@@ -29,6 +29,7 @@ CONF_ENABLE_DSP_CONTROLS: Final = "enable_dsp_controls"
 DEFAULT_STANDBY_WHEN_ALL_OFF: Final = True
 DEFAULT_ENABLE_DSP_CONTROLS: Final = False
 
-SCAN_INTERVAL_SECONDS: Final = 10
+# Amp has no push; keep this snappy for panel/web-UI changes without hammering TCP.
+SCAN_INTERVAL_SECONDS: Final = 3
 
 MANUFACTURER: Final = "Episode"
