@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Awaitable
 from datetime import timedelta
+import asyncio
 import logging
 
 from aioepisode import (
@@ -71,6 +72,7 @@ class EpisodeCoordinator(DataUpdateCoordinator[AmpState]):
         # Last commanded turn-on volumes. Control4 also distrusts get_turnonvol;
         # some firmware replies mirror maxvol and would couple the two knobs.
         self._turn_on_cmd: dict[int, int] = {}
+        self._debounced_refresh: asyncio.TimerHandle | None = None
 
     @property
     def amp_name(self) -> str:
@@ -254,7 +256,27 @@ class EpisodeCoordinator(DataUpdateCoordinator[AmpState]):
         if self.data is not None:
             self.async_set_updated_data(self.data)
 
-    async def _async_run_command(self, awaitable: Awaitable[None]) -> None:
+    def _schedule_refresh(self, delay: float = 0.4) -> None:
+        """Debounce full amp polls so rapid commands do not stack TCP GETs."""
+        if self._debounced_refresh is not None:
+            self._debounced_refresh.cancel()
+            self._debounced_refresh = None
+
+        def _fire() -> None:
+            self._debounced_refresh = None
+            self.hass.async_create_task(
+                self.async_request_refresh(),
+                name=f"{DOMAIN}_post_command_refresh",
+            )
+
+        self._debounced_refresh = self.hass.loop.call_later(delay, _fire)
+
+    async def _async_run_command(
+        self,
+        awaitable: Awaitable[None],
+        *,
+        refresh: bool = True,
+    ) -> None:
         try:
             await awaitable
         except EpisodeAuthError as err:
@@ -264,7 +286,9 @@ class EpisodeCoordinator(DataUpdateCoordinator[AmpState]):
                 translation_domain=DOMAIN,
                 translation_key="command_failed",
             ) from err
-        await self.async_request_refresh()
+        if refresh:
+            # Full poll is many sequential GETs; never await it inline per command.
+            self._schedule_refresh()
 
     async def async_set_volume(self, index: int, ha_level: float) -> None:
         volume = volume_from_ha(ha_level)
@@ -274,7 +298,9 @@ class EpisodeCoordinator(DataUpdateCoordinator[AmpState]):
             self.zone(index).volume = volume
             self._publish_optimistic()
 
-        await self._async_run_command(_set())
+        # Optimistic publish is enough; 1s scan confirms. Avoid poll storms
+        # while a fader is dragged (many volume_set calls).
+        await self._async_run_command(_set(), refresh=False)
 
     async def async_volume_step(self, index: int, up: bool) -> None:
         async def _step() -> None:
@@ -286,7 +312,7 @@ class EpisodeCoordinator(DataUpdateCoordinator[AmpState]):
             )
             self._publish_optimistic()
 
-        await self._async_run_command(_step())
+        await self._async_run_command(_step(), refresh=False)
 
     async def async_set_mute(self, index: int, muted: bool) -> None:
         async def _mute() -> None:
@@ -330,6 +356,11 @@ class EpisodeCoordinator(DataUpdateCoordinator[AmpState]):
             await self.client.async_set_powerstatus(True)
             await self.client.async_set_source(index, source)
             await self.client.async_set_mute(index, False)
+            zone.source = source
+            zone.muted = False
+            self.data.power_on = True
+            self.data.standby = False
+            self._publish_optimistic()
 
         await self._async_run_command(_on())
 
@@ -343,11 +374,17 @@ class EpisodeCoordinator(DataUpdateCoordinator[AmpState]):
         async def _off() -> None:
             await self.client.async_set_mute(index, True)
             await self.client.async_set_source(index, SOURCE_DISCONNECTED)
+            zone = self.zone(index)
+            zone.muted = True
+            zone.source = SOURCE_DISCONNECTED
             others_connected = any(
-                zone.is_connected for zone in self.data.zones if zone.index != index
+                z.is_connected for z in self.data.zones if z.index != index
             )
             if self.standby_when_all_off and not others_connected:
                 await self.client.async_set_powerstatus(False)
+                self.data.power_on = False
+                self.data.standby = True
+            self._publish_optimistic()
 
         await self._async_run_command(_off())
 
@@ -357,7 +394,14 @@ class EpisodeCoordinator(DataUpdateCoordinator[AmpState]):
                 translation_domain=DOMAIN,
                 translation_key="power_mode_automatic",
             )
-        await self._async_run_command(self.client.async_set_powerstatus(on))
+
+        async def _power() -> None:
+            await self.client.async_set_powerstatus(on)
+            self.data.power_on = on
+            self.data.standby = not on
+            self._publish_optimistic()
+
+        await self._async_run_command(_power())
 
     async def async_set_indexed(self, msg_type: str, index: int, value: str) -> None:
         if msg_type == TYPE_SET_TURNONVOL and self.data is not None:
