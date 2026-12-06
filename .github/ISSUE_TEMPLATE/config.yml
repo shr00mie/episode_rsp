@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Home Assistant Community
+    url: https://community.home-assistant.io/
+    about: Ask “how do I…?” setup and automation questions here.
+  - name: Episode Amp Card
+    url: https://github.com/shr00mie/episode-amp-card/issues
+    about: Dashboard card bugs belong in episode-amp-card.
+  - name: aioepisode library
+    url: https://github.com/shr00mie/aioepisode/issues
+    about: Protocol client bugs that are not Home Assistant-specific belong in aioepisode.

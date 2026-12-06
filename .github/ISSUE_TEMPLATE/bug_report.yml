@@ -1,0 +1,98 @@
+name: Bug report
+description: Report a problem with the Episode Amplifier integration
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Search [existing issues](https://github.com/shr00mie/episode_rsp/issues) first.
+        Attach **Diagnostics** from the integration card when possible (credentials are redacted).
+        **Never paste amplifier passwords.**
+  - type: textarea
+    id: description
+    attributes:
+      label: Describe the bug
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to reproduce
+      value: |
+        1.
+        2.
+        3.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: input
+    id: ha_version
+    attributes:
+      label: Home Assistant Core version
+      description: Settings → About
+      placeholder: 2026.11.0
+    validations:
+      required: true
+  - type: input
+    id: integration_version
+    attributes:
+      label: Episode Amplifier (episode_rsp) version
+      description: Marketplace / integration version
+      placeholder: 0.1.6
+    validations:
+      required: true
+  - type: input
+    id: aioepisode_version
+    attributes:
+      label: aioepisode version (if known)
+      description: From the integration requirement or HA logs
+      placeholder: 0.1.2
+    validations:
+      required: false
+  - type: dropdown
+    id: amp_model
+    attributes:
+      label: Amplifier model
+      options:
+        - EA-RSP-2D-200
+        - EA-RSP-8D-100
+        - EA-RSP-12D-100
+        - EA-RSP-16D-100
+        - Unknown / other
+    validations:
+      required: true
+  - type: dropdown
+    id: install_method
+    attributes:
+      label: Install method
+      options:
+        - Home Assistant Marketplace
+        - Manual custom_components copy
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Relevant homeassistant.components.episode_rsp / aioepisode logs. Redact passwords.
+      render: shell
+    validations:
+      required: false
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checklist
+      options:
+        - label: I searched existing issues and did not find a duplicate.
+          required: true
+        - label: I redacted credentials from any logs.
+          required: true
+        - label: I understand this channel is for bugs, not general support (use the Home Assistant Community for how-to questions).
+          required: true

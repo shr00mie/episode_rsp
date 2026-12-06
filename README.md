@@ -50,6 +50,22 @@ entity: media_player.your_zone
 
 See the [card repository](https://github.com/shr00mie/episode-amp-card) for install steps and layout tips.
 
+## Troubleshooting
+
+- **Cannot connect**: Confirm host, port (default `8080`), and LAN reachability from Home Assistant.
+- **Status 403 / change default password**: Set a new password in the amplifier web UI, then add or reauthenticate the integration.
+- **Status 701 / Voltage Trigger mode**: Switch the amp to audio mode in the web UI; API control is blocked until then.
+- **Entities unavailable**: The amp is offline; Home Assistant retries automatically.
+- **Diagnostics**: Download from the integration card when opening an issue (credentials are redacted).
+
+## Contributing
+
+Please read [CONTRIBUTING.md](CONTRIBUTING.md). Open a templated issue before non-trivial pull requests.
+
+## Security
+
+See [SECURITY.md](SECURITY.md) for private vulnerability reporting. Do not post passwords in public issues.
+
 ## Issues
 
 Report bugs at https://github.com/shr00mie/episode_rsp/issues.
