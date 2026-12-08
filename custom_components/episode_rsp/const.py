@@ -29,9 +29,9 @@ CONF_ENABLE_DSP_CONTROLS: Final = "enable_dsp_controls"
 DEFAULT_STANDBY_WHEN_ALL_OFF: Final = True
 DEFAULT_ENABLE_DSP_CONTROLS: Final = False
 
-# Amp has no push. Background ticks use a light runtime GET set; a full multi-GET
-# poll (names / zone config / optional DSP) runs on FULL_SCAN_INTERVAL_SECONDS.
-SCAN_INTERVAL_SECONDS: Final = 1
-FULL_SCAN_INTERVAL_SECONDS: Final = 30
+# Amp has no push. Keep one TCP session and poll power only; full sync on
+# setup / off→on. UI commands confirm immediately via targeted GETs.
+POWER_POLL_OFF_SECONDS: Final = 3
+POWER_POLL_ON_SECONDS: Final = 10
 
 MANUFACTURER: Final = "Episode"
