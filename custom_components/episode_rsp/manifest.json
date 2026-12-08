@@ -16,7 +16,7 @@
     "aioepisode"
   ],
   "requirements": [
-    "aioepisode==0.1.2"
+    "aioepisode==0.1.3"
   ],
-  "version": "0.1.8"
+  "version": "0.1.9"
 }
