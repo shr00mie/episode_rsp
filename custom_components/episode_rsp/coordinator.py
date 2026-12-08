@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Coroutine
 from datetime import timedelta
-from time import monotonic
 from typing import Any, Literal
 import asyncio
 import logging
@@ -53,8 +52,8 @@ from .const import (
     DEFAULT_MODEL,
     DEFAULT_STANDBY_WHEN_ALL_OFF,
     DOMAIN,
-    FULL_SCAN_INTERVAL_SECONDS,
-    SCAN_INTERVAL_SECONDS,
+    POWER_POLL_OFF_SECONDS,
+    POWER_POLL_ON_SECONDS,
 )
 
 ConfirmKind = Literal["volumes", "mutes", "sources", "groups", "runtime", "full"]
@@ -77,7 +76,7 @@ class EpisodeCoordinator(DataUpdateCoordinator[AmpState]):
             hass,
             _LOGGER,
             name="Episode EA-RSP",
-            update_interval=timedelta(seconds=SCAN_INTERVAL_SECONDS),
+            update_interval=timedelta(seconds=POWER_POLL_OFF_SECONDS),
             config_entry=config_entry,
         )
         self.client = client
@@ -87,7 +86,6 @@ class EpisodeCoordinator(DataUpdateCoordinator[AmpState]):
         # some firmware replies mirror maxvol and would couple the two knobs.
         self._turn_on_cmd: dict[int, int] = {}
         self._debounced_confirm: dict[str, asyncio.TimerHandle] = {}
-        self._last_full_poll = 0.0
 
     @property
     def amp_name(self) -> str:
@@ -207,17 +205,34 @@ class EpisodeCoordinator(DataUpdateCoordinator[AmpState]):
                 return label
         return "A"
 
+    def _amp_is_on(self, state: AmpState | None = None) -> bool:
+        data = self.data if state is None else state
+        return data is not None and data.power_on and not data.standby
+
+    def _sync_update_interval(self, state: AmpState | None = None) -> None:
+        """Poll power faster while off; slower while on."""
+        seconds = (
+            POWER_POLL_ON_SECONDS if self._amp_is_on(state) else POWER_POLL_OFF_SECONDS
+        )
+        self.update_interval = timedelta(seconds=seconds)
+
     async def _async_update_data(self) -> AmpState:
         previous = self.data
-        need_full = (
-            previous is None
-            or (monotonic() - self._last_full_poll) >= FULL_SCAN_INTERVAL_SECONDS
-        )
         try:
-            if need_full:
-                state = await self._async_full_poll(previous)
+            if previous is None:
+                state = await self._async_full_poll(None)
             else:
-                state = await self._async_runtime_poll(previous)
+                was_on = self._amp_is_on(previous)
+                power_on, standby = await self._async_fetch_power()
+                is_on = power_on and not standby
+                if is_on and not was_on:
+                    state = await self._async_full_poll(previous)
+                else:
+                    previous.power_on = power_on
+                    previous.standby = standby
+                    previous.last_status = self.client.last_status
+                    previous.last_type = self.client.last_type
+                    state = previous
         except EpisodeAuthError as err:
             raise ConfigEntryAuthFailed("Invalid credentials") from err
         except EpisodeVoltageTriggerError as err:
@@ -230,9 +245,10 @@ class EpisodeCoordinator(DataUpdateCoordinator[AmpState]):
                 translation_key="voltage_trigger_mode",
             )
             raise UpdateFailed(str(err)) from err
-        except EpisodeError as err:
+        except (EpisodeError, TimeoutError, OSError, ConnectionError) as err:
             raise UpdateFailed(str(err)) from err
         ir.async_delete_issue(self.hass, DOMAIN, "voltage_trigger_mode")
+        self._sync_update_interval(state)
         return state
 
     async def _async_full_poll(self, previous: AmpState | None) -> AmpState:
@@ -251,7 +267,6 @@ class EpisodeCoordinator(DataUpdateCoordinator[AmpState]):
                 if zone.source < 0:
                     zone.last_source = old.last_source
         self._reconcile_turn_on_volumes(state)
-        self._last_full_poll = monotonic()
         return state
 
     async def _async_fetch_power(self) -> tuple[bool, bool]:
@@ -369,8 +384,9 @@ class EpisodeCoordinator(DataUpdateCoordinator[AmpState]):
         self._publish_optimistic()
 
     async def _async_confirm_full(self) -> None:
-        self._last_full_poll = 0.0
-        await self.async_request_refresh()
+        state = await self._async_full_poll(self.data)
+        self._sync_update_interval(state)
+        self.async_set_updated_data(state)
 
     def _reconcile_turn_on_volumes(self, state: AmpState) -> None:
         """Keep turn-on distinct from max when get_turnonvol mirrors maxvol."""
@@ -397,8 +413,9 @@ class EpisodeCoordinator(DataUpdateCoordinator[AmpState]):
             self._turn_on_cmd[zone.index] = zone.turn_on_vol
 
     def _publish_optimistic(self) -> None:
-        """Push in-memory amp state to entities before the next full poll."""
+        """Push in-memory amp state to entities after a UI command."""
         if self.data is not None:
+            self._sync_update_interval(self.data)
             self.async_set_updated_data(self.data)
 
     def _schedule_confirm(self, kind: ConfirmKind, delay: float = 0.25) -> None:
