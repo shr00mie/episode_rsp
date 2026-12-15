@@ -6,6 +6,7 @@ import json
 import logging
 from pathlib import Path
 
+from homeassistant.components.frontend import add_extra_js_url
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.components.lovelace.const import LOVELACE_DATA
 from homeassistant.components.lovelace.resources import ResourceStorageCollection
@@ -19,9 +20,14 @@ _LOGGER = logging.getLogger(__name__)
 CARD_FILENAME = "episode-amp-card.js"
 CARD_URL_PATH = f"/{DOMAIN}/{CARD_FILENAME}"
 _REGISTERED = f"{DOMAIN}_frontend_registered"
+# Drop legacy Marketplace/HACS plugin paths after the card was folded in.
+_LEGACY_CARD_URL_MARKERS = (
+    "/local/community/episode-amp-card/",
+    "/hacsfiles/episode-amp-card/",
+)
 
 
-def _card_version() -> str:
+def _read_card_version() -> str:
     """Return the integration version from manifest.json for cache busting."""
     manifest_path = Path(__file__).parent / "manifest.json"
     try:
@@ -37,6 +43,14 @@ def _is_card_url(url: object) -> bool:
         return False
     path = url.split("?", 1)[0]
     return path.endswith(CARD_URL_PATH)
+
+
+def _is_legacy_card_url(url: object) -> bool:
+    """True if url is the retired standalone episode-amp-card plugin."""
+    if not isinstance(url, str):
+        return False
+    path = url.split("?", 1)[0]
+    return any(marker in path for marker in _LEGACY_CARD_URL_MARKERS)
 
 
 async def _async_register_lovelace_resource(hass: HomeAssistant) -> None:
@@ -73,7 +87,15 @@ async def _async_register_lovelace_resource(hass: HomeAssistant) -> None:
         await resources.async_load()
         resources.loaded = True
 
-    url = f"{CARD_URL_PATH}?v={_card_version()}"
+    # Remove retired standalone plugin resources so Lovelace does not try to
+    # load a 404 and show Configuration error for custom:episode-amp-card.
+    for item in list(resources.async_items()):
+        if _is_legacy_card_url(item.get("url")):
+            await resources.async_delete_item(item["id"])
+            _LOGGER.info("Removed legacy Episode Amp card resource %s", item.get("url"))
+
+    version = await hass.async_add_executor_job(_read_card_version)
+    url = f"{CARD_URL_PATH}?v={version}"
     for item in resources.async_items():
         if item["url"].startswith(CARD_URL_PATH) or _is_card_url(item["url"]):
             if item["url"] != url:
@@ -83,17 +105,25 @@ async def _async_register_lovelace_resource(hass: HomeAssistant) -> None:
 
 
 async def async_register_frontend(hass: HomeAssistant) -> None:
-    """Serve www/ and register a Lovelace module resource once per hass."""
+    """Serve www/ and register the card for Lovelace + frontend bootstrap."""
     if hass.data.get(_REGISTERED):
+        # Static path / extra_js survive entry reload; still refresh the
+        # Lovelace resource URL so a version bump cache-busts the browser.
+        await _async_register_lovelace_resource(hass)
         return
     hass.data[_REGISTERED] = True
 
     card_path = Path(__file__).parent / "www" / CARD_FILENAME
-    if not card_path.is_file():
+    exists = await hass.async_add_executor_job(card_path.is_file)
+    if not exists:
         _LOGGER.error("Bundled card missing at %s", card_path)
         return
 
     await hass.http.async_register_static_paths(
         [StaticPathConfig(CARD_URL_PATH, str(card_path), False)]
     )
+    # Also register as an extra module so the card is imported with the
+    # frontend shell (not only via Lovelace resources after paint).
+    version = await hass.async_add_executor_job(_read_card_version)
+    add_extra_js_url(hass, f"{CARD_URL_PATH}?v={version}")
     await _async_register_lovelace_resource(hass)

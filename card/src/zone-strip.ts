@@ -1,16 +1,17 @@
 import {LitElement, css, html, nothing} from "lit";
-import {customElement, property, state} from "lit/decorators.js";
+import {property, state} from "lit/decorators.js";
 
+import {defineEpisodeElement} from "./define-element";
 import {forwardHaptic} from "./haptics";
 import {cardStyles} from "./styles/card.css";
 import type {ZoneGroup, ZoneState} from "./types";
 import {groupsForZoneCount} from "./types";
 
 const METER_SEGMENTS = 32;
+const ZONE_STRIP_TAG = "episode-zone-strip";
 
 type OpenMenu = "source" | "group" | null;
 
-@customElement("episode-zone-strip")
 export class EpisodeZoneStrip extends LitElement {
   static override styles = [
     cardStyles,
@@ -415,3 +416,5 @@ declare global {
     "episode-zone-strip": EpisodeZoneStrip;
   }
 }
+
+defineEpisodeElement(ZONE_STRIP_TAG, EpisodeZoneStrip);

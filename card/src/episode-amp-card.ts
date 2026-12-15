@@ -1,7 +1,8 @@
 import {LitElement, html, nothing} from "lit";
-import {customElement, property, state} from "lit/decorators.js";
+import {property, state} from "lit/decorators.js";
 
 import brandMarkUrl from "../assets/brand-mark.png?url";
+import {defineEpisodeElement} from "./define-element";
 import {setGroupedVolume, setZoneGroup} from "./group-sync";
 import {ensureHaCardShim} from "./ha-card-shim";
 import {
@@ -41,7 +42,6 @@ export const CARD_NAME = "Episode Amplifier";
 export const CARD_DESCRIPTION =
   "Multi-zone volume, power, source, and group controls for Episode EA-RSP amplifiers.";
 
-@customElement(CARD_TYPE)
 export class EpisodeAmpCard extends LitElement {
   static override styles = [cardStyles, cardHostStyles];
 
@@ -361,13 +361,15 @@ declare global {
   }
 }
 
+defineEpisodeElement(CARD_TYPE, EpisodeAmpCard);
+
 window.customCards = window.customCards || [];
 window.customCards.push({
   type: CARD_TYPE,
   name: CARD_NAME,
   description: CARD_DESCRIPTION,
   preview: true,
-  documentationURL: "https://github.com/shr00mie/episode-amp-card",
+  documentationURL: "https://github.com/shr00mie/episode_rsp",
   getEntitySuggestion: (hass, context) => {
     const entityId = context.entity_id ?? context.entityId;
     if (!entityId) {

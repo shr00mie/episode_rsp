@@ -92,8 +92,14 @@ class EpisodeZoneMediaPlayer(EpisodeEntity, MediaPlayerEntity):
     def state(self) -> MediaPlayerState:
         data = self.coordinator.data
         zone = data.zone(self._index)
-        if not data.power_on or data.standby or not zone.is_connected:
+        # Disconnected outputs are truly off.
+        if not zone.is_connected:
             return MediaPlayerState.OFF
+        # Voltage-trigger / audio-sense often reports powerstatus=false while
+        # zones remain commandable. MediaPlayerEntity strips volume/mute/source
+        # from state attributes when OFF, which breaks the Episode Amp card.
+        if not data.power_on or data.standby:
+            return MediaPlayerState.IDLE
         return MediaPlayerState.ON
 
     @property

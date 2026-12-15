@@ -225,7 +225,10 @@ class EpisodeCoordinator(DataUpdateCoordinator[AmpState]):
                 was_on = self._amp_is_on(previous)
                 power_on, standby = await self._async_fetch_power()
                 is_on = power_on and not standby
-                if is_on and not was_on:
+                # Full poll on power-up, and whenever powerstatus is false:
+                # voltage-trigger amps stay commandable while "off", and the
+                # Episode Amp card needs fresh volume/mute/source attributes.
+                if (is_on and not was_on) or not is_on:
                     state = await self._async_full_poll(previous)
                 else:
                     previous.power_on = power_on

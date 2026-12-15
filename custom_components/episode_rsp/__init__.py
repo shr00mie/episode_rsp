@@ -78,6 +78,11 @@ async def _async_migrate_topology(
 
 async def async_setup_entry(hass: HomeAssistant, entry: EpisodeConfigEntry) -> None:
     """Set up Episode from a config entry."""
+    # Register the bundled Lovelace card before talking to the amp so a slow
+    # or retrying setup cannot leave custom:episode-amp-card as a 404
+    # Configuration error on dashboards.
+    await async_register_frontend(hass)
+
     client = EpisodeClient(
         entry.data[CONF_HOST],
         entry.data[CONF_PORT],
@@ -114,7 +119,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: EpisodeConfigEntry) -> N
     entry.runtime_data = coordinator
     entry.async_on_unload(entry.add_update_listener(_async_update_listener))
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
-    await async_register_frontend(hass)
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: EpisodeConfigEntry) -> None:
