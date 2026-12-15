@@ -227,7 +227,8 @@ class EpisodeConfigFlow(ConfigFlow, domain=DOMAIN):
                     updates[CONF_MODEL] = model
                     updates[CONF_ZONE_COUNT] = zone_count
                     updates[CONF_INPUT_COUNT] = input_count
-                return self.async_update_reload_and_abort(
+                # Update listener in async_setup_entry schedules the reload.
+                return self.async_update_and_abort(
                     reauth_entry,
                     data_updates=updates,
                 )
@@ -262,8 +263,13 @@ class EpisodeConfigFlow(ConfigFlow, domain=DOMAIN):
                 host, port, username, password
             )
             if not errors and identity is not None:
-                await self.async_set_unique_id(f"{host}:{port}")
-                self._abort_if_unique_id_configured()
+                new_unique_id = f"{host}:{port}"
+                await self.async_set_unique_id(new_unique_id)
+                if new_unique_id == reconfigure_entry.unique_id:
+                    self._abort_if_unique_id_mismatch()
+                else:
+                    # Host/port changed; abort only if another entry owns the id.
+                    self._abort_if_unique_id_configured()
                 model = str(
                     user_input.get(
                         CONF_MODEL,
@@ -282,7 +288,8 @@ class EpisodeConfigFlow(ConfigFlow, domain=DOMAIN):
                     identity=identity,
                     model=model,
                 )
-                return self.async_update_reload_and_abort(
+                # Update listener in async_setup_entry schedules the reload.
+                return self.async_update_and_abort(
                     reconfigure_entry,
                     unique_id=f"{host}:{port}",
                     title=identity.name or host,

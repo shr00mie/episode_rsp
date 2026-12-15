@@ -29,6 +29,7 @@ from .const import (
     KNOWN_MODELS,
 )
 from .coordinator import EpisodeCoordinator
+from .frontend import async_register_frontend
 
 type EpisodeConfigEntry = ConfigEntry[EpisodeCoordinator]
 
@@ -75,7 +76,7 @@ async def _async_migrate_topology(
     )
 
 
-async def async_setup_entry(hass: HomeAssistant, entry: EpisodeConfigEntry) -> bool:
+async def async_setup_entry(hass: HomeAssistant, entry: EpisodeConfigEntry) -> None:
     """Set up Episode from a config entry."""
     client = EpisodeClient(
         entry.data[CONF_HOST],
@@ -113,14 +114,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: EpisodeConfigEntry) -> b
     entry.runtime_data = coordinator
     entry.async_on_unload(entry.add_update_listener(_async_update_listener))
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
-    return True
+    await async_register_frontend(hass)
 
 
-async def async_unload_entry(hass: HomeAssistant, entry: EpisodeConfigEntry) -> bool:
+async def async_unload_entry(hass: HomeAssistant, entry: EpisodeConfigEntry) -> None:
     """Unload a config entry."""
-    unload_ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    await hass.config_entries.async_unload_platforms_or_raise(entry, PLATFORMS)
     await entry.runtime_data.client.async_disconnect()
-    return unload_ok
 
 
 async def async_remove_config_entry_device(

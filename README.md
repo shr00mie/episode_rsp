@@ -35,20 +35,25 @@ Home Assistant installs `aioepisode` from the requirement pinned in the integrat
 
 After host and credentials, the integration auto-detects topology from the API and lets you override the model.
 
-## Companion dashboard card
+## Dashboard card
 
-For a multi-zone mixer UI (power/mute, volume, source, output groups), install the **[Episode Amp Card](https://github.com/shr00mie/episode-amp-card)** Dashboard plugin from Marketplace.
-
-<img src="README-assets/preview.png" alt="Episode Amp Card preview" width="521" height="547" />
-
-Lovelace type: `custom:episode-amp-card`
+The **Episode Amp Card** ships with this integration (no separate Marketplace plugin). After install, reload the browser and add:
 
 ```yaml
 type: custom:episode-amp-card
 entity: media_player.your_zone
+grid_options:
+  columns: full
+  rows: auto
 ```
 
-See the [card repository](https://github.com/shr00mie/episode-amp-card) for install steps and layout tips.
+<img src="README-assets/preview.png" alt="Episode Amp Card preview" width="521" height="547" />
+
+The integration serves `/episode_rsp/episode-amp-card.js` and registers it as a Lovelace module resource on setup. Card source and build files live under [`card/`](card/) in this repository.
+
+**Sections layout:** use `grid_options.columns: full` (required for a full-width chassis).
+
+YAML Lovelace mode: add `- url: /episode_rsp/episode-amp-card.js` with `type: module` under `lovelace: resources:` if the resource is not listed automatically.
 
 ## Troubleshooting
 

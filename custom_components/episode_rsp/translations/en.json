@@ -67,8 +67,6 @@
     },
     "abort": {
       "already_configured": "This amplifier is already configured",
-      "reauth_successful": "Re-authentication was successful",
-      "reconfigure_successful": "Re-configuration was successful",
       "unique_id_mismatch": "This host and port belong to a different amplifier"
     }
   },

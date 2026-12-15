@@ -8,6 +8,11 @@
     "@shr00mie"
   ],
   "config_flow": true,
+  "dependencies": [
+    "frontend",
+    "http",
+    "lovelace"
+  ],
   "documentation": "https://github.com/shr00mie/episode_rsp",
   "integration_type": "device",
   "iot_class": "local_polling",
@@ -18,5 +23,5 @@
   "requirements": [
     "aioepisode==0.1.3"
   ],
-  "version": "0.1.9"
+  "version": "0.2.0"
 }
