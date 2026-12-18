@@ -55,6 +55,8 @@ The integration serves `/episode_rsp/episode-amp-card.js` and registers it as a 
 
 YAML Lovelace mode: add `- url: /episode_rsp/episode-amp-card.js` with `type: module` under `lovelace: resources:` if the resource is not listed automatically.
 
+**Upgrading from the standalone card:** If you previously installed the retired `episode-amp-card` plugin separately, uninstall it from HACS / Marketplace and remove its dashboard resource (`/hacsfiles/episode-amp-card/...` or `/local/community/episode-amp-card/...`) under **Settings → Dashboards → Resources** (or from `configuration.yaml` in YAML mode), then reload the browser. This integration only manages its own `/episode_rsp/episode-amp-card.js` resource and will not delete third-party or user-added resources automatically.
+
 ## Troubleshooting
 
 - **Cannot connect**: Confirm host, port (default `8080`), and LAN reachability from Home Assistant.

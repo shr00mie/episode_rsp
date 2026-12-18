@@ -20,11 +20,6 @@ _LOGGER = logging.getLogger(__name__)
 CARD_FILENAME = "episode-amp-card.js"
 CARD_URL_PATH = f"/{DOMAIN}/{CARD_FILENAME}"
 _REGISTERED = f"{DOMAIN}_frontend_registered"
-# Drop legacy Marketplace/HACS plugin paths after the card was folded in.
-_LEGACY_CARD_URL_MARKERS = (
-    "/local/community/episode-amp-card/",
-    "/hacsfiles/episode-amp-card/",
-)
 
 
 def _read_card_version() -> str:
@@ -38,19 +33,10 @@ def _read_card_version() -> str:
 
 
 def _is_card_url(url: object) -> bool:
-    """True if url points at this card, with or without ?v= / host prefix."""
+    """True if url is this integration's bundled card path (with optional query)."""
     if not isinstance(url, str):
         return False
-    path = url.split("?", 1)[0]
-    return path.endswith(CARD_URL_PATH)
-
-
-def _is_legacy_card_url(url: object) -> bool:
-    """True if url is the retired standalone episode-amp-card plugin."""
-    if not isinstance(url, str):
-        return False
-    path = url.split("?", 1)[0]
-    return any(marker in path for marker in _LEGACY_CARD_URL_MARKERS)
+    return url.split("?", 1)[0] == CARD_URL_PATH
 
 
 async def _async_register_lovelace_resource(hass: HomeAssistant) -> None:
@@ -87,18 +73,11 @@ async def _async_register_lovelace_resource(hass: HomeAssistant) -> None:
         await resources.async_load()
         resources.loaded = True
 
-    # Remove retired standalone plugin resources so Lovelace does not try to
-    # load a 404 and show Configuration error for custom:episode-amp-card.
-    for item in list(resources.async_items()):
-        if _is_legacy_card_url(item.get("url")):
-            await resources.async_delete_item(item["id"])
-            _LOGGER.info("Removed legacy Episode Amp card resource %s", item.get("url"))
-
     version = await hass.async_add_executor_job(_read_card_version)
     url = f"{CARD_URL_PATH}?v={version}"
     for item in resources.async_items():
-        if item["url"].startswith(CARD_URL_PATH) or _is_card_url(item["url"]):
-            if item["url"] != url:
+        if _is_card_url(item.get("url")):
+            if item.get("url") != url:
                 await resources.async_update_item(item["id"], {"url": url})
             return
     await resources.async_create_item({"res_type": "module", "url": url})
