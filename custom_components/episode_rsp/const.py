@@ -33,5 +33,6 @@ DEFAULT_ENABLE_DSP_CONTROLS: Final = False
 # setup / off→on. UI commands confirm immediately via targeted GETs.
 POWER_POLL_OFF_SECONDS: Final = 3
 POWER_POLL_ON_SECONDS: Final = 10
+SOURCE_DEBOUNCE_SECONDS: Final = 0.25
 
 MANUFACTURER: Final = "Episode"

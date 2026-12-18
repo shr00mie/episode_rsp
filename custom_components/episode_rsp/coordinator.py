@@ -54,6 +54,7 @@ from .const import (
     DOMAIN,
     POWER_POLL_OFF_SECONDS,
     POWER_POLL_ON_SECONDS,
+    SOURCE_DEBOUNCE_SECONDS,
 )
 
 ConfirmKind = Literal["volumes", "mutes", "sources", "groups", "runtime", "full"]
@@ -86,6 +87,9 @@ class EpisodeCoordinator(DataUpdateCoordinator[AmpState]):
         # some firmware replies mirror maxvol and would couple the two knobs.
         self._turn_on_cmd: dict[int, int] = {}
         self._debounced_confirm: dict[str, asyncio.TimerHandle] = {}
+        self._debounced_source: dict[
+            int, tuple[asyncio.TimerHandle, asyncio.Future[bool]]
+        ] = {}
 
     @property
     def amp_name(self) -> str:
@@ -225,10 +229,8 @@ class EpisodeCoordinator(DataUpdateCoordinator[AmpState]):
                 was_on = self._amp_is_on(previous)
                 power_on, standby = await self._async_fetch_power()
                 is_on = power_on and not standby
-                # Full poll on power-up, and whenever powerstatus is false:
-                # voltage-trigger amps stay commandable while "off", and the
-                # Episode Amp card needs fresh volume/mute/source attributes.
-                if (is_on and not was_on) or not is_on:
+                # Poll power only while steady (on or off); full sync on off→on.
+                if is_on and not was_on:
                     state = await self._async_full_poll(previous)
                 else:
                     previous.power_on = power_on
@@ -492,11 +494,56 @@ class EpisodeCoordinator(DataUpdateCoordinator[AmpState]):
 
         await self._async_run_command(_mute(), confirm="mutes")
 
+    def _cancel_pending_source(self, index: int) -> None:
+        """Cancel a queued source switch for a zone so only the latest sends."""
+        pending = self._debounced_source.pop(index, None)
+        if pending is None:
+            return
+        handle, waiter = pending
+        handle.cancel()
+        if not waiter.done():
+            waiter.set_result(False)
+
+    async def async_shutdown(self) -> None:
+        """Cancel pending debounce timers when unloading."""
+        for index in list(self._debounced_source):
+            self._cancel_pending_source(index)
+        for handle in self._debounced_confirm.values():
+            handle.cancel()
+        self._debounced_confirm.clear()
+        await super().async_shutdown()
+
     async def async_select_source(self, index: int, source_name: str) -> None:
         source = self.source_index_for_name(source_name)
+        zone = self.zone(index)
+        self._cancel_pending_source(index)
+
+        # Reflect the requested source immediately while debouncing rapid edits.
+        zone.source = source
+        if source != SOURCE_DISCONNECTED:
+            zone.muted = False
+        self._publish_optimistic()
+
+        waiter: asyncio.Future[bool] = self.hass.loop.create_future()
+
+        def _ready() -> None:
+            self._debounced_source.pop(index, None)
+            if not waiter.done():
+                waiter.set_result(True)
+
+        handle = self.hass.loop.call_later(SOURCE_DEBOUNCE_SECONDS, _ready)
+        self._debounced_source[index] = (handle, waiter)
+        try:
+            should_send = await waiter
+        except asyncio.CancelledError:
+            handle.cancel()
+            if self._debounced_source.get(index) == (handle, waiter):
+                self._debounced_source.pop(index, None)
+            raise
+        if not should_send:
+            return
 
         async def _select() -> None:
-            zone = self.zone(index)
             if source == SOURCE_DISCONNECTED:
                 await self.client.async_set_source(index, SOURCE_DISCONNECTED)
                 zone.source = SOURCE_DISCONNECTED
@@ -519,6 +566,7 @@ class EpisodeCoordinator(DataUpdateCoordinator[AmpState]):
                 translation_domain=DOMAIN,
                 translation_key="power_mode_automatic",
             )
+        self._cancel_pending_source(index)
         zone = self.zone(index)
         source = zone.last_source if zone.last_source >= 0 else 0
 
@@ -540,6 +588,7 @@ class EpisodeCoordinator(DataUpdateCoordinator[AmpState]):
                 translation_domain=DOMAIN,
                 translation_key="power_mode_automatic",
             )
+        self._cancel_pending_source(index)
 
         async def _off() -> None:
             await self.client.async_set_mute(index, True)
