@@ -62,7 +62,6 @@
       "cannot_connect": "Cannot connect to the amplifier",
       "invalid_auth": "Invalid username or password",
       "default_password": "Change the default password in the amplifier web UI, then try again",
-      "voltage_trigger": "The amplifier is in Voltage Trigger mode. Switch it to audio mode in the web UI, then try again",
       "unknown": "Unexpected error"
     },
     "abort": {

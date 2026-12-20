@@ -1,4 +1,4 @@
-"""Diagnostics dump (redacted credentials)."""
+"""Diagnostics dump with credentials and device identifiers redacted."""
 
 from __future__ import annotations
 
@@ -39,7 +39,7 @@ async def async_get_config_entry_diagnostics(
             "auto_mode": data.auto_mode,
             "manual_power_controls": data.manual_power_controls,
             "temperature": data.temperature,
-            "ip": data.ip,
+            "ip": async_redact_data(data.ip, TO_REDACT),
             "last_status": data.last_status,
             "last_type": data.last_type,
             "inputs": [

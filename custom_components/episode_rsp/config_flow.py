@@ -10,7 +10,6 @@ from aioepisode import (
     EpisodeAuthError,
     EpisodeDefaultPasswordError,
     EpisodeError,
-    EpisodeVoltageTriggerError,
     KNOWN_MODELS,
     async_discover,
     topology_for_model,
@@ -330,8 +329,6 @@ class EpisodeConfigFlow(ConfigFlow, domain=DOMAIN):
             identity = await async_discover(host, port, username, password)
         except EpisodeDefaultPasswordError:
             return None, {"base": "default_password"}
-        except EpisodeVoltageTriggerError:
-            return None, {"base": "voltage_trigger"}
         except EpisodeAuthError:
             return None, {"base": "invalid_auth"}
         except (EpisodeError, OSError, TimeoutError):

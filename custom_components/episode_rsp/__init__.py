@@ -6,15 +6,13 @@ from aioepisode import (
     EpisodeAuthError,
     EpisodeClient,
     EpisodeError,
-    EpisodeVoltageTriggerError,
     topology_for_model,
 )
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_HOST, CONF_PASSWORD, CONF_PORT, CONF_USERNAME, Platform
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryError, ConfigEntryNotReady
-from homeassistant.helpers import issue_registry as ir
+from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
 from homeassistant.helpers.device_registry import DeviceEntry
 
 from .const import (
@@ -92,18 +90,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: EpisodeConfigEntry) -> N
     try:
         await client.async_connect()
         await _async_migrate_topology(hass, entry, client)
-    except EpisodeVoltageTriggerError as err:
-        ir.async_create_issue(
-            hass,
-            DOMAIN,
-            "voltage_trigger_mode",
-            is_fixable=False,
-            severity=ir.IssueSeverity.ERROR,
-            translation_key="voltage_trigger_mode",
-        )
-        raise ConfigEntryError(
-            "Amplifier is in Voltage Trigger mode; switch to audio mode in the web UI"
-        ) from err
     except EpisodeAuthError as err:
         raise ConfigEntryAuthFailed("Invalid credentials") from err
     except (OSError, TimeoutError, EpisodeError) as err:

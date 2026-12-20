@@ -8,6 +8,9 @@
     "@shr00mie"
   ],
   "config_flow": true,
+  "connectivity": [
+    "network"
+  ],
   "dependencies": [
     "frontend",
     "http",

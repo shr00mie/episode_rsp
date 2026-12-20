@@ -13,7 +13,6 @@ from aioepisode import (
     EpisodeAuthError,
     EpisodeClient,
     EpisodeError,
-    EpisodeVoltageTriggerError,
     ZoneState,
     volume_from_ha,
 )
@@ -216,18 +215,9 @@ class EpisodeCoordinator(DataUpdateCoordinator[AmpState]):
             state = await self._async_full_poll(previous)
         except EpisodeAuthError as err:
             raise ConfigEntryAuthFailed("Invalid credentials") from err
-        except EpisodeVoltageTriggerError as err:
-            ir.async_create_issue(
-                self.hass,
-                DOMAIN,
-                "voltage_trigger_mode",
-                is_fixable=False,
-                severity=ir.IssueSeverity.ERROR,
-                translation_key="voltage_trigger_mode",
-            )
-            raise UpdateFailed(str(err)) from err
         except (EpisodeError, TimeoutError, OSError, ConnectionError) as err:
             raise UpdateFailed(str(err)) from err
+        # Clear a repair issue left by versions that treated standby status 701 as an error.
         ir.async_delete_issue(self.hass, DOMAIN, "voltage_trigger_mode")
         self._sync_update_interval(state)
         return state
@@ -259,21 +249,6 @@ class EpisodeCoordinator(DataUpdateCoordinator[AmpState]):
             _LOGGER.debug("Confirmation refresh failed: %s", err)
             self._publish_optimistic()
 
-    async def _async_confirm_volumes(self) -> None:
-        await self._async_confirm_snapshot()
-
-    async def _async_confirm_mutes(self) -> None:
-        await self._async_confirm_snapshot()
-
-    async def _async_confirm_sources(self) -> None:
-        await self._async_confirm_snapshot()
-
-    async def _async_confirm_groups(self) -> None:
-        await self._async_confirm_snapshot()
-
-    async def _async_confirm_runtime(self) -> None:
-        await self._async_confirm_snapshot()
-
     async def _async_confirm_full(self) -> None:
         state = await self._async_full_poll(self.data)
         self._sync_update_interval(state)
@@ -287,12 +262,14 @@ class EpisodeCoordinator(DataUpdateCoordinator[AmpState]):
 
     def _schedule_confirm(self, kind: ConfirmKind, delay: float = 0.25) -> None:
         """Debounce a confirmation read of the full websocket snapshot."""
+        # Each kind keeps its own debounce timer. Every kind reads the same
+        # full snapshot. A failed full confirmation is allowed to propagate.
         confirmers: dict[ConfirmKind, Callable[[], Coroutine[Any, Any, None]]] = {
-            "volumes": self._async_confirm_volumes,
-            "mutes": self._async_confirm_mutes,
-            "sources": self._async_confirm_sources,
-            "groups": self._async_confirm_groups,
-            "runtime": self._async_confirm_runtime,
+            "volumes": self._async_confirm_snapshot,
+            "mutes": self._async_confirm_snapshot,
+            "sources": self._async_confirm_snapshot,
+            "groups": self._async_confirm_snapshot,
+            "runtime": self._async_confirm_snapshot,
             "full": self._async_confirm_full,
         }
         pending = self._debounced_confirm.pop(kind, None)
