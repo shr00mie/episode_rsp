@@ -144,6 +144,96 @@ describe("zonesFromHass", () => {
   });
 });
 
+describe("zonesFromHass unavailable zones", () => {
+  function liveHass(): HomeAssistant {
+    return {
+      states: {
+        "media_player.episode_dining_room": entity("media_player.episode_dining_room", {
+          episode_zone_index: 1,
+          episode_zone_name: "Dining Room",
+          volume_level: 0.5,
+          source: "Sonos",
+          source_list: ["None", "Sonos", "input2"],
+          is_volume_muted: false,
+          episode_output_group_label: "B",
+        }),
+        "media_player.episode_family_room": entity("media_player.episode_family_room", {
+          episode_zone_index: 0,
+          episode_zone_name: "Family Room",
+          volume_level: 0.7,
+          source: "Sonos",
+          source_list: ["None", "Sonos", "input2"],
+          is_volume_muted: true,
+          episode_output_group_label: "A",
+        }),
+      },
+      callService: () => undefined,
+    };
+  }
+
+  it("keeps zone order and last values while entities are unavailable", () => {
+    const hass = liveHass();
+    const config = {
+      entities: [
+        "media_player.episode_dining_room",
+        "media_player.episode_family_room",
+      ],
+    };
+    const available = zonesFromHass(hass, config);
+    expect(available?.map((zone) => zone.name)).toEqual([
+      "Family Room",
+      "Dining Room",
+    ]);
+
+    for (const id of config.entities) {
+      hass.states[id] = {
+        entity_id: id,
+        state: "unavailable",
+        attributes: {friendly_name: id},
+      };
+    }
+
+    const unavailable = zonesFromHass(hass, config);
+    expect(unavailable?.map((zone) => zone.entityId)).toEqual([
+      "media_player.episode_family_room",
+      "media_player.episode_dining_room",
+    ]);
+    expect(unavailable?.[0]).toMatchObject({
+      name: "Family Room",
+      volume: 70,
+      source: "Sonos",
+      power: false,
+      group: "a",
+      unavailable: true,
+    });
+    expect(unavailable?.[1]).toMatchObject({
+      name: "Dining Room",
+      volume: 50,
+      source: "Sonos",
+      power: true,
+      group: "b",
+      unavailable: true,
+      sources: ["None", "Sonos", "input2"],
+    });
+
+    hass.states["media_player.episode_family_room"] = entity(
+      "media_player.episode_family_room",
+      {
+        episode_zone_index: 0,
+        episode_zone_name: "Family Room",
+        volume_level: 0.6,
+        is_volume_muted: false,
+      },
+    );
+    const restored = zonesFromHass(hass, config);
+    expect(restored?.[0]).toMatchObject({
+      name: "Family Room",
+      volume: 60,
+      unavailable: false,
+    });
+  });
+});
+
 describe("zoneFromEntity", () => {
   it("maps mute to power chrome (muted = off)", () => {
     expect(

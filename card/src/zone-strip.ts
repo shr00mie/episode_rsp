@@ -85,6 +85,7 @@ export class EpisodeZoneStrip extends LitElement {
         class="strip"
         data-powered=${zone.power ? "true" : "false"}
         data-group=${zone.group}
+        data-unavailable=${zone.unavailable ? "true" : "false"}
       >
         <p class="zone-label">${zone.name}</p>
 
@@ -94,6 +95,7 @@ export class EpisodeZoneStrip extends LitElement {
           aria-label="${zone.name} power"
           aria-pressed=${zone.power ? "true" : "false"}
           title=${zone.power ? "Power on" : "Power off"}
+          ?disabled=${Boolean(zone.unavailable)}
           @click=${this.#onPowerClick}
         >
           <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
@@ -138,7 +140,8 @@ export class EpisodeZoneStrip extends LitElement {
             <div
               class="fader-well"
               role="slider"
-              tabindex="0"
+              tabindex=${zone.unavailable ? "-1" : "0"}
+              aria-disabled=${zone.unavailable ? "true" : "false"}
               aria-label="${zone.name} volume"
               aria-valuemin="0"
               aria-valuemax="100"
@@ -193,6 +196,7 @@ export class EpisodeZoneStrip extends LitElement {
           aria-label="${args.ariaLabel}, ${args.display}"
           aria-haspopup="listbox"
           aria-expanded=${open ? "true" : "false"}
+          ?disabled=${Boolean(this.zone.unavailable)}
           @click=${(event: Event) => this.#toggleMenu(args.kind, event)}
         >
           <span>${args.display}</span>
@@ -245,6 +249,9 @@ export class EpisodeZoneStrip extends LitElement {
 
   #toggleMenu(kind: Exclude<OpenMenu, null>, event: Event): void {
     event.stopPropagation();
+    if (this.zone.unavailable) {
+      return;
+    }
     this._openMenu = this._openMenu === kind ? null : kind;
   }
 
@@ -320,6 +327,9 @@ export class EpisodeZoneStrip extends LitElement {
   #onFaderPointerDown(event: PointerEvent): void {
     event.preventDefault();
     event.stopPropagation();
+    if (this.zone.unavailable) {
+      return;
+    }
     this._openMenu = null;
     const well = event.currentTarget as HTMLElement;
     this.#dragWell = well;
@@ -366,6 +376,9 @@ export class EpisodeZoneStrip extends LitElement {
   }
 
   #onFaderKeyDown(event: KeyboardEvent): void {
+    if (this.zone.unavailable) {
+      return;
+    }
     const step = event.shiftKey ? 10 : 1;
     let next: number | undefined;
     switch (event.key) {
@@ -399,6 +412,9 @@ export class EpisodeZoneStrip extends LitElement {
 
   #onPowerClick(event: Event): void {
     event.stopPropagation();
+    if (this.zone.unavailable) {
+      return;
+    }
     this._openMenu = null;
     forwardHaptic(this, "medium");
     this.dispatchEvent(

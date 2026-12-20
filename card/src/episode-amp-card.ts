@@ -241,7 +241,7 @@ export class EpisodeAmpCard extends LitElement {
   #onPower(event: CustomEvent<{index: number; power: boolean}>): void {
     const {index, power} = event.detail;
     const zone = this._zones[index];
-    if (!zone) {
+    if (!zone || zone.unavailable) {
       return;
     }
 
@@ -264,7 +264,7 @@ export class EpisodeAmpCard extends LitElement {
   #onSource(event: CustomEvent<{index: number; source: string}>): void {
     const {index, source} = event.detail;
     const zone = this._zones[index];
-    if (!zone) {
+    if (!zone || zone.unavailable) {
       return;
     }
 
@@ -286,7 +286,7 @@ export class EpisodeAmpCard extends LitElement {
   #pushVolumesToHass(): void {
     const baseline = this.#volumesAtDragStart;
     this._zones.forEach((zone, i) => {
-      if (!zone.entityId) {
+      if (!zone.entityId || zone.unavailable) {
         return;
       }
       if (baseline && zone.volume === baseline[i]) {
@@ -306,6 +306,9 @@ export class EpisodeAmpCard extends LitElement {
 
   #onVolume(event: CustomEvent<{index: number; volume: number}>): void {
     const {index, volume} = event.detail;
+    if (this._zones[index]?.unavailable) {
+      return;
+    }
     if (!this.#volumeDragging) {
       this.#volumesAtDragStart = this._zones.map((zone) => zone.volume);
     }
@@ -331,7 +334,7 @@ export class EpisodeAmpCard extends LitElement {
   #onGroup(event: CustomEvent<{index: number; group: ZoneGroup}>): void {
     const {index, group} = event.detail;
     const zone = this._zones[index];
-    if (!zone) {
+    if (!zone || zone.unavailable) {
       return;
     }
 

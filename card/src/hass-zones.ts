@@ -234,9 +234,23 @@ export function zoneFromEntity(
   };
 }
 
+interface RememberedZone {
+  index: number;
+  zone: ZoneState;
+}
+
+const rememberedZones = new Map<string, RememberedZone>();
+
+function isUnavailable(entity: HassEntity): boolean {
+  return entity.state === "unavailable";
+}
+
 function zoneSortKey(entity: HassEntity): number {
   const index = entity.attributes.episode_zone_index;
-  return typeof index === "number" ? index : Number.MAX_SAFE_INTEGER;
+  if (typeof index === "number") {
+    return index;
+  }
+  return rememberedZones.get(entity.entity_id)?.index ?? Number.MAX_SAFE_INTEGER;
 }
 
 /**
@@ -272,7 +286,30 @@ export function zonesFromHass(
     return a.entity_id.localeCompare(b.entity_id);
   });
 
-  return entities.map((entity) => zoneFromEntity(entity, hass));
+  return entities.map((entity) => {
+    const remembered = rememberedZones.get(entity.entity_id);
+    if (isUnavailable(entity)) {
+      const previous = remembered?.zone ?? zoneFromEntity(entity, hass);
+      return {
+        ...previous,
+        id: entity.entity_id,
+        entityId: entity.entity_id,
+        sources: [...previous.sources],
+        unavailable: true,
+      };
+    }
+
+    const zone = zoneFromEntity(entity, hass);
+    const index = entity.attributes.episode_zone_index;
+    rememberedZones.set(entity.entity_id, {
+      index:
+        typeof index === "number"
+          ? index
+          : (remembered?.index ?? Number.MAX_SAFE_INTEGER),
+      zone: {...zone, sources: [...zone.sources], unavailable: false},
+    });
+    return {...zone, unavailable: false};
+  });
 }
 
 export function isLiveConfig(config: EpisodeAmpCardConfig | undefined): boolean {

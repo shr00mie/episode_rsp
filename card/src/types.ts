@@ -28,6 +28,8 @@ export interface ZoneState {
   group: ZoneGroup;
   /** Available sources from the amp (or draft stub). */
   sources: string[];
+  /** True while the Home Assistant entity is unavailable. */
+  unavailable?: boolean;
 }
 
 export interface EpisodeAmpCardConfig {

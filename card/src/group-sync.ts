@@ -27,7 +27,7 @@ export function applyGroupVolumeDelta(
   const group: ZoneGroup = zones[sourceIndex].group;
 
   return zones.map((zone) => {
-    if (zone.group !== group) {
+    if (zone.group !== group || zone.unavailable) {
       return {...zone};
     }
     return {

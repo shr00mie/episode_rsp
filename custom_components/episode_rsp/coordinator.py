@@ -77,6 +77,7 @@ class EpisodeCoordinator(DataUpdateCoordinator[AmpState]):
         self._debounced_source: dict[
             int, tuple[asyncio.TimerHandle, asyncio.Future[bool]]
         ] = {}
+        self._consecutive_update_failures = 0
 
     @property
     def amp_name(self) -> str:
@@ -216,7 +217,16 @@ class EpisodeCoordinator(DataUpdateCoordinator[AmpState]):
         except EpisodeAuthError as err:
             raise ConfigEntryAuthFailed("Invalid credentials") from err
         except (EpisodeError, TimeoutError, OSError, ConnectionError) as err:
+            self._consecutive_update_failures += 1
+            # One failed poll can be a reconnect. Keep the last state so the
+            # entities stay available until the failure continues.
+            if previous is not None and self._consecutive_update_failures == 1:
+                _LOGGER.warning(
+                    "Episode update failed; keeping the last state: %s", err
+                )
+                return previous
             raise UpdateFailed(str(err)) from err
+        self._consecutive_update_failures = 0
         # Clear a repair issue left by versions that treated standby status 701 as an error.
         ir.async_delete_issue(self.hass, DOMAIN, "voltage_trigger_mode")
         self._sync_update_interval(state)
@@ -295,7 +305,7 @@ class EpisodeCoordinator(DataUpdateCoordinator[AmpState]):
             await awaitable
         except EpisodeAuthError as err:
             raise ConfigEntryAuthFailed("Invalid credentials") from err
-        except EpisodeError as err:
+        except (EpisodeError, ConnectionError, TimeoutError, OSError) as err:
             raise HomeAssistantError(
                 translation_domain=DOMAIN,
                 translation_key="command_failed",
