@@ -59,9 +59,10 @@ YAML Lovelace mode: add `- url: /episode_rsp/episode-amp-card.js` with `type: mo
 
 ## Troubleshooting
 
-- **Cannot connect**: Confirm host, port (default `8080`), and LAN reachability from Home Assistant.
+- **Cannot connect**: Confirm host and LAN reachability from Home Assistant. The integration uses the amplifier web interface websocket at `ws://<host>/ws` on port 80. Leave the configured port at its default `8080`, or set it to `3000` to use the websocket server directly.
+- **Communication**: The integration reads and controls the amplifier through the same websocket API as its web interface, so values such as turn-on volume match the web UI.
 - **Status 403 / change default password**: Set a new password in the amplifier web UI, then add or reauthenticate the integration.
-- **Status 701 / Voltage Trigger mode**: Switch the amp to audio mode in the web UI; API control is blocked until then.
+- **Voltage Trigger mode**: Standby status `701` is shown as off. Power follows the Voltage Trigger input, so manual power controls are hidden in that mode.
 - **Entities unavailable**: The amp is offline; Home Assistant retries automatically.
 - **Diagnostics**: Download from the integration card when opening an issue (credentials are redacted).
 

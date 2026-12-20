@@ -29,8 +29,8 @@ CONF_ENABLE_DSP_CONTROLS: Final = "enable_dsp_controls"
 DEFAULT_STANDBY_WHEN_ALL_OFF: Final = True
 DEFAULT_ENABLE_DSP_CONTROLS: Final = False
 
-# Amp has no push. Keep one TCP session and poll power only; full sync on
-# setup / off→on. UI commands confirm immediately via targeted GETs.
+# One websocket configure request returns the full amplifier state, so each
+# refresh reads the whole snapshot. UI commands confirm immediately.
 POWER_POLL_OFF_SECONDS: Final = 3
 POWER_POLL_ON_SECONDS: Final = 10
 SOURCE_DEBOUNCE_SECONDS: Final = 0.25

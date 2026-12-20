@@ -10,7 +10,16 @@ from homeassistant.core import HomeAssistant
 
 from . import EpisodeConfigEntry
 
-TO_REDACT = {CONF_PASSWORD, CONF_USERNAME, "password", "username"}
+TO_REDACT = {
+    CONF_PASSWORD,
+    CONF_USERNAME,
+    "password",
+    "username",
+    "serialnumber",
+    "serial_number",
+    "macaddress",
+    "mac_address",
+}
 
 
 async def async_get_config_entry_diagnostics(

@@ -12,24 +12,15 @@ from aioepisode import (
     AmpState,
     EpisodeAuthError,
     EpisodeClient,
-    EpisodeCommandError,
     EpisodeError,
     EpisodeVoltageTriggerError,
     ZoneState,
-    parse_bool01,
-    parse_indexed_map,
     volume_from_ha,
 )
 from aioepisode.const import (
-    ATTR_VALUE,
     OUTPUT_GROUP_MAX,
     OUTPUT_GROUPS,
     SOURCE_DISCONNECTED,
-    STATUS_STANDBY,
-    TYPE_GET_MUTEOUTPUT,
-    TYPE_GET_OUTPUTGROUP,
-    TYPE_GET_OUTPUTSOURCE1,
-    TYPE_GET_OUTPUTVOL,
     TYPE_SET_MAXVOL,
     TYPE_SET_TURNONVOL,
     VOLUME_MAX,
@@ -83,9 +74,6 @@ class EpisodeCoordinator(DataUpdateCoordinator[AmpState]):
         self.client = client
         self.device_id = f"{client.host}:{client.port}"
         self._zone_entity_ids: dict[int, str] = {}
-        # Last commanded turn-on volumes. Control4 also distrusts get_turnonvol;
-        # some firmware replies mirror maxvol and would couple the two knobs.
-        self._turn_on_cmd: dict[int, int] = {}
         self._debounced_confirm: dict[str, asyncio.TimerHandle] = {}
         self._debounced_source: dict[
             int, tuple[asyncio.TimerHandle, asyncio.Future[bool]]
@@ -223,21 +211,9 @@ class EpisodeCoordinator(DataUpdateCoordinator[AmpState]):
     async def _async_update_data(self) -> AmpState:
         previous = self.data
         try:
-            if previous is None:
-                state = await self._async_full_poll(None)
-            else:
-                was_on = self._amp_is_on(previous)
-                power_on, standby = await self._async_fetch_power()
-                is_on = power_on and not standby
-                # Poll power only while steady (on or off); full sync on off→on.
-                if is_on and not was_on:
-                    state = await self._async_full_poll(previous)
-                else:
-                    previous.power_on = power_on
-                    previous.standby = standby
-                    previous.last_status = self.client.last_status
-                    previous.last_type = self.client.last_type
-                    state = previous
+            # One websocket configure request returns the full state, so every
+            # refresh reads all of it, including changes made in the web UI.
+            state = await self._async_full_poll(previous)
         except EpisodeAuthError as err:
             raise ConfigEntryAuthFailed("Invalid credentials") from err
         except EpisodeVoltageTriggerError as err:
@@ -271,151 +247,37 @@ class EpisodeCoordinator(DataUpdateCoordinator[AmpState]):
                     continue
                 if zone.source < 0:
                     zone.last_source = old.last_source
-        self._reconcile_turn_on_volumes(state)
         return state
 
-    async def _async_fetch_power(self) -> tuple[bool, bool]:
+    async def _async_confirm_snapshot(self) -> None:
+        """Confirm a command from one websocket configure snapshot."""
+        if self.data is None:
+            return
         try:
-            power_on = await self.client.async_get_powerstatus()
-            standby = self.client.last_status == STATUS_STANDBY
-        except EpisodeCommandError as err:
-            if err.status == STATUS_STANDBY:
-                return False, True
-            raise
-        return power_on and not standby, standby
-
-    async def _async_fetch_indexed(self, msg_type: str) -> dict[int, str]:
-        payload = (await self.client.async_get(msg_type)).get(ATTR_VALUE)
-        return parse_indexed_map(payload)
-
-    def _apply_volumes(self, state: AmpState, volumes: dict[int, str]) -> None:
-        for zone in state.zones:
-            raw = volumes.get(zone.index)
-            if raw is None:
-                continue
-            try:
-                zone.volume = int(float(raw))
-            except ValueError:
-                continue
-
-    def _apply_mutes(self, state: AmpState, mutes: dict[int, str]) -> None:
-        for zone in state.zones:
-            raw = mutes.get(zone.index)
-            if raw is None:
-                continue
-            zone.muted = parse_bool01(raw)
-
-    def _apply_sources(self, state: AmpState, sources: dict[int, str]) -> None:
-        for zone in state.zones:
-            raw = sources.get(zone.index)
-            if raw is None:
-                continue
-            try:
-                source = int(raw)
-            except ValueError:
-                source = SOURCE_DISCONNECTED
-            if source >= 0:
-                zone.last_source = source
-            zone.source = source
-
-    def _apply_groups(self, state: AmpState, groups: dict[int, str]) -> None:
-        for zone in state.zones:
-            raw = groups.get(zone.index)
-            if raw is None:
-                continue
-            try:
-                group = int(raw)
-            except ValueError:
-                continue
-            zone.output_group = max(0, min(OUTPUT_GROUP_MAX, group))
-
-    async def _async_runtime_poll(self, previous: AmpState) -> AmpState:
-        """Light poll: power + volume/mute/source/group only."""
-        power_on, standby = await self._async_fetch_power()
-        volumes = await self._async_fetch_indexed(TYPE_GET_OUTPUTVOL)
-        mutes = await self._async_fetch_indexed(TYPE_GET_MUTEOUTPUT)
-        sources = await self._async_fetch_indexed(TYPE_GET_OUTPUTSOURCE1)
-        groups = await self._async_fetch_indexed(TYPE_GET_OUTPUTGROUP)
-
-        previous.power_on = power_on
-        previous.standby = standby
-        previous.last_status = self.client.last_status
-        previous.last_type = self.client.last_type
-        self._apply_volumes(previous, volumes)
-        self._apply_mutes(previous, mutes)
-        self._apply_sources(previous, sources)
-        self._apply_groups(previous, groups)
-        return previous
+            await self._async_confirm_full()
+        except (EpisodeError, TimeoutError, OSError, ConnectionError) as err:
+            _LOGGER.debug("Confirmation refresh failed: %s", err)
+            self._publish_optimistic()
 
     async def _async_confirm_volumes(self) -> None:
-        if self.data is None:
-            return
-        volumes = await self._async_fetch_indexed(TYPE_GET_OUTPUTVOL)
-        self._apply_volumes(self.data, volumes)
-        self._publish_optimistic()
+        await self._async_confirm_snapshot()
 
     async def _async_confirm_mutes(self) -> None:
-        if self.data is None:
-            return
-        mutes = await self._async_fetch_indexed(TYPE_GET_MUTEOUTPUT)
-        self._apply_mutes(self.data, mutes)
-        self._publish_optimistic()
+        await self._async_confirm_snapshot()
 
     async def _async_confirm_sources(self) -> None:
-        if self.data is None:
-            return
-        power_on, standby = await self._async_fetch_power()
-        sources = await self._async_fetch_indexed(TYPE_GET_OUTPUTSOURCE1)
-        mutes = await self._async_fetch_indexed(TYPE_GET_MUTEOUTPUT)
-        self.data.power_on = power_on
-        self.data.standby = standby
-        self._apply_sources(self.data, sources)
-        self._apply_mutes(self.data, mutes)
-        self._publish_optimistic()
+        await self._async_confirm_snapshot()
 
     async def _async_confirm_groups(self) -> None:
-        if self.data is None:
-            return
-        groups = await self._async_fetch_indexed(TYPE_GET_OUTPUTGROUP)
-        sources = await self._async_fetch_indexed(TYPE_GET_OUTPUTSOURCE1)
-        self._apply_groups(self.data, groups)
-        self._apply_sources(self.data, sources)
-        self._publish_optimistic()
+        await self._async_confirm_snapshot()
 
     async def _async_confirm_runtime(self) -> None:
-        if self.data is None:
-            return
-        await self._async_runtime_poll(self.data)
-        self._publish_optimistic()
+        await self._async_confirm_snapshot()
 
     async def _async_confirm_full(self) -> None:
         state = await self._async_full_poll(self.data)
         self._sync_update_interval(state)
         self.async_set_updated_data(state)
-
-    def _reconcile_turn_on_volumes(self, state: AmpState) -> None:
-        """Keep turn-on distinct from max when get_turnonvol mirrors maxvol."""
-        for zone in state.zones:
-            commanded = self._turn_on_cmd.get(zone.index)
-            if commanded is None:
-                if zone.turn_on_vol != zone.max_vol:
-                    self._turn_on_cmd[zone.index] = zone.turn_on_vol
-                continue
-            commanded = max(0, min(zone.max_vol, commanded))
-            self._turn_on_cmd[zone.index] = commanded
-            if zone.turn_on_vol == commanded:
-                continue
-            if zone.turn_on_vol == zone.max_vol and commanded != zone.max_vol:
-                _LOGGER.debug(
-                    "Zone %s get_turnonvol mirrored max_vol=%s; keeping commanded %s",
-                    zone.index,
-                    zone.max_vol,
-                    commanded,
-                )
-                zone.turn_on_vol = commanded
-                continue
-            # Amp/web UI reported a different non-mirrored value — adopt it.
-            self._turn_on_cmd[zone.index] = zone.turn_on_vol
 
     def _publish_optimistic(self) -> None:
         """Push in-memory amp state to entities after a UI command."""
@@ -424,7 +286,7 @@ class EpisodeCoordinator(DataUpdateCoordinator[AmpState]):
             self.async_set_updated_data(self.data)
 
     def _schedule_confirm(self, kind: ConfirmKind, delay: float = 0.25) -> None:
-        """Debounce a targeted confirm GET for the aspect that changed."""
+        """Debounce a confirmation read of the full websocket snapshot."""
         confirmers: dict[ConfirmKind, Callable[[], Coroutine[Any, Any, None]]] = {
             "volumes": self._async_confirm_volumes,
             "mutes": self._async_confirm_mutes,
@@ -627,12 +489,9 @@ class EpisodeCoordinator(DataUpdateCoordinator[AmpState]):
             max_vol = self.zone(index).max_vol
             clamped = max(VOLUME_MIN, min(max_vol, int(round(float(value)))))
             value = str(clamped)
-            self._turn_on_cmd[index] = clamped
         elif msg_type == TYPE_SET_MAXVOL:
             new_max = max(VOLUME_MIN, min(VOLUME_MAX, int(round(float(value)))))
             value = str(new_max)
-            if index in self._turn_on_cmd and self._turn_on_cmd[index] > new_max:
-                self._turn_on_cmd[index] = new_max
 
         async def _set() -> None:
             await self.client.async_set_dsp_field(msg_type, index, value)
