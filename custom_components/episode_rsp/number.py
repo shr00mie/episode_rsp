@@ -6,16 +6,16 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from aioepisode.const import (
-    TYPE_SET_DELAYMS,
-    TYPE_SET_GAINOFFSET,
-    TYPE_SET_HIGHPASSFREQ,
-    TYPE_SET_HIGHTILTFREQ,
-    TYPE_SET_HIGHTILTGAIN,
-    TYPE_SET_LOWPASSFREQ,
-    TYPE_SET_LOWTILTFREQ,
-    TYPE_SET_LOWTILTGAIN,
-    TYPE_SET_MAXVOL,
-    TYPE_SET_TURNONVOL,
+    FIELD_DELAY,
+    FIELD_GAIN_OFFSET,
+    FIELD_HIGH_PASS_FREQ,
+    FIELD_HIGH_TILT_FREQ,
+    FIELD_HIGH_TILT_GAIN,
+    FIELD_LOW_PASS_FREQ,
+    FIELD_LOW_TILT_FREQ,
+    FIELD_LOW_TILT_GAIN,
+    FIELD_MAX_VOLUME,
+    FIELD_TURNON_VOLUME,
     VOLUME_MAX,
     VOLUME_MIN,
 )
@@ -59,7 +59,7 @@ DAY_TO_DAY_NUMBERS = (
         mode=NumberMode.SLIDER,
         entity_category=EntityCategory.CONFIG,
         value_fn=lambda zone: float(zone.max_vol),
-        set_type=TYPE_SET_MAXVOL,
+        set_type=FIELD_MAX_VOLUME,
         enabled_default=True,
     ),
     EpisodeNumberDescription(
@@ -71,7 +71,7 @@ DAY_TO_DAY_NUMBERS = (
         mode=NumberMode.SLIDER,
         entity_category=EntityCategory.CONFIG,
         value_fn=lambda zone: float(zone.turn_on_vol),
-        set_type=TYPE_SET_TURNONVOL,
+        set_type=FIELD_TURNON_VOLUME,
         enabled_default=True,
     ),
 )
@@ -86,7 +86,7 @@ DSP_NUMBERS = (
         native_step=1,
         entity_category=EntityCategory.CONFIG,
         value_fn=lambda zone: float(zone.gain_offset),
-        set_type=TYPE_SET_GAINOFFSET,
+        set_type=FIELD_GAIN_OFFSET,
     ),
     EpisodeNumberDescription(
         key="low_tilt_freq",
@@ -98,7 +98,7 @@ DSP_NUMBERS = (
         device_class=NumberDeviceClass.FREQUENCY,
         entity_category=EntityCategory.CONFIG,
         value_fn=lambda zone: float(zone.low_tilt_freq),
-        set_type=TYPE_SET_LOWTILTFREQ,
+        set_type=FIELD_LOW_TILT_FREQ,
     ),
     EpisodeNumberDescription(
         key="low_tilt_gain",
@@ -109,7 +109,7 @@ DSP_NUMBERS = (
         native_unit_of_measurement="dB",
         entity_category=EntityCategory.CONFIG,
         value_fn=lambda zone: float(zone.low_tilt_gain),
-        set_type=TYPE_SET_LOWTILTGAIN,
+        set_type=FIELD_LOW_TILT_GAIN,
     ),
     EpisodeNumberDescription(
         key="high_tilt_freq",
@@ -121,7 +121,7 @@ DSP_NUMBERS = (
         device_class=NumberDeviceClass.FREQUENCY,
         entity_category=EntityCategory.CONFIG,
         value_fn=lambda zone: float(zone.high_tilt_freq),
-        set_type=TYPE_SET_HIGHTILTFREQ,
+        set_type=FIELD_HIGH_TILT_FREQ,
     ),
     EpisodeNumberDescription(
         key="high_tilt_gain",
@@ -132,7 +132,7 @@ DSP_NUMBERS = (
         native_unit_of_measurement="dB",
         entity_category=EntityCategory.CONFIG,
         value_fn=lambda zone: float(zone.high_tilt_gain),
-        set_type=TYPE_SET_HIGHTILTGAIN,
+        set_type=FIELD_HIGH_TILT_GAIN,
     ),
     EpisodeNumberDescription(
         key="lowpass_freq",
@@ -144,7 +144,7 @@ DSP_NUMBERS = (
         device_class=NumberDeviceClass.FREQUENCY,
         entity_category=EntityCategory.CONFIG,
         value_fn=lambda zone: float(zone.lowpass_freq),
-        set_type=TYPE_SET_LOWPASSFREQ,
+        set_type=FIELD_LOW_PASS_FREQ,
     ),
     EpisodeNumberDescription(
         key="highpass_freq",
@@ -156,7 +156,7 @@ DSP_NUMBERS = (
         device_class=NumberDeviceClass.FREQUENCY,
         entity_category=EntityCategory.CONFIG,
         value_fn=lambda zone: float(zone.highpass_freq),
-        set_type=TYPE_SET_HIGHPASSFREQ,
+        set_type=FIELD_HIGH_PASS_FREQ,
     ),
     EpisodeNumberDescription(
         key="delay_ms",
@@ -168,7 +168,7 @@ DSP_NUMBERS = (
         device_class=NumberDeviceClass.DURATION,
         entity_category=EntityCategory.CONFIG,
         value_fn=lambda zone: float(zone.delay_ms),
-        set_type=TYPE_SET_DELAYMS,
+        set_type=FIELD_DELAY,
         as_int=False,
     ),
 )

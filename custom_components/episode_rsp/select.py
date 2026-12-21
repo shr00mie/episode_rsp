@@ -11,13 +11,13 @@ from aioepisode.const import (
     LIMITER_OPTIONS,
     SOURCE2_MODE_OPTIONS,
     STEREO_MONO_OPTIONS,
-    TYPE_SET_DSPPRESET,
-    TYPE_SET_HIGHPASSFILTER,
-    TYPE_SET_LIMITER,
-    TYPE_SET_LOWPASSFILTER,
-    TYPE_SET_OUTPUTSOURCE2,
-    TYPE_SET_OUTPUTSOURCE2MODE,
-    TYPE_SET_STEREOMONO,
+    FIELD_DSP_PRESET,
+    FIELD_HIGH_PASS_FILTER,
+    FIELD_LIMITER,
+    FIELD_LOW_PASS_FILTER,
+    FIELD_OUTPUT_SOURCE2,
+    FIELD_OUTPUT_SOURCE2_MODE,
+    FIELD_STEREO_OR_MONO,
 )
 from aioepisode.models import ZoneState
 
@@ -80,7 +80,7 @@ DAY_TO_DAY_SELECTS = (
         options=list(DSP_PRESETS.keys()),
         entity_category=EntityCategory.CONFIG,
         current_fn=_dsp_current,
-        set_type=TYPE_SET_DSPPRESET,
+        set_type=FIELD_DSP_PRESET,
         option_to_api=_dsp_to_api,
         enabled_default=True,
     ),
@@ -94,7 +94,7 @@ DSP_SELECTS = (
         options=list(STEREO_MONO_OPTIONS.keys()),
         entity_category=EntityCategory.CONFIG,
         current_fn=_stereo_current,
-        set_type=TYPE_SET_STEREOMONO,
+        set_type=FIELD_STEREO_OR_MONO,
         option_to_api=lambda option: STEREO_MONO_OPTIONS[option],
         enabled_default=True,
     ),
@@ -104,7 +104,7 @@ DSP_SELECTS = (
         options=list(SOURCE2_MODE_OPTIONS.keys()),
         entity_category=EntityCategory.CONFIG,
         current_fn=lambda zone: SOURCE2_MODE_BY_VALUE.get(zone.source2_mode, "Off"),
-        set_type=TYPE_SET_OUTPUTSOURCE2MODE,
+        set_type=FIELD_OUTPUT_SOURCE2_MODE,
         option_to_api=lambda option: SOURCE2_MODE_OPTIONS[option],
     ),
     EpisodeSelectDescription(
@@ -113,7 +113,7 @@ DSP_SELECTS = (
         options=list(HPF_LPF_SLOPES),
         entity_category=EntityCategory.CONFIG,
         current_fn=lambda zone: zone.lowpass_filter,
-        set_type=TYPE_SET_LOWPASSFILTER,
+        set_type=FIELD_LOW_PASS_FILTER,
     ),
     EpisodeSelectDescription(
         key="highpass_slope",
@@ -121,7 +121,7 @@ DSP_SELECTS = (
         options=list(HPF_LPF_SLOPES),
         entity_category=EntityCategory.CONFIG,
         current_fn=lambda zone: zone.highpass_filter,
-        set_type=TYPE_SET_HIGHPASSFILTER,
+        set_type=FIELD_HIGH_PASS_FILTER,
     ),
     EpisodeSelectDescription(
         key="limiter",
@@ -129,7 +129,7 @@ DSP_SELECTS = (
         options=list(LIMITER_OPTIONS),
         entity_category=EntityCategory.CONFIG,
         current_fn=lambda zone: zone.limiter,
-        set_type=TYPE_SET_LIMITER,
+        set_type=FIELD_LIMITER,
     ),
 )
 
@@ -216,5 +216,5 @@ class EpisodeSource2Select(EpisodeEntity, SelectEntity):
     async def async_select_option(self, option: str) -> None:
         raw = _source2_to_api(self.coordinator, option)
         await self.coordinator.async_set_indexed(
-            TYPE_SET_OUTPUTSOURCE2, self._index, raw
+            FIELD_OUTPUT_SOURCE2, self._index, raw
         )

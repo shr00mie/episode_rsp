@@ -20,8 +20,8 @@ from aioepisode.const import (
     OUTPUT_GROUP_MAX,
     OUTPUT_GROUPS,
     SOURCE_DISCONNECTED,
-    TYPE_SET_MAXVOL,
-    TYPE_SET_TURNONVOL,
+    FIELD_MAX_VOLUME,
+    FIELD_TURNON_VOLUME,
     VOLUME_MAX,
     VOLUME_MIN,
 )
@@ -472,11 +472,11 @@ class EpisodeCoordinator(DataUpdateCoordinator[AmpState]):
         await self._async_run_command(_power(), confirm="runtime")
 
     async def async_set_indexed(self, msg_type: str, index: int, value: str) -> None:
-        if msg_type == TYPE_SET_TURNONVOL and self.data is not None:
+        if msg_type == FIELD_TURNON_VOLUME and self.data is not None:
             max_vol = self.zone(index).max_vol
             clamped = max(VOLUME_MIN, min(max_vol, int(round(float(value)))))
             value = str(clamped)
-        elif msg_type == TYPE_SET_MAXVOL:
+        elif msg_type == FIELD_MAX_VOLUME:
             new_max = max(VOLUME_MIN, min(VOLUME_MAX, int(round(float(value)))))
             value = str(new_max)
 
@@ -484,11 +484,11 @@ class EpisodeCoordinator(DataUpdateCoordinator[AmpState]):
             await self.client.async_set_dsp_field(msg_type, index, value)
             if self.data is not None:
                 zone = self.zone(index)
-                if msg_type == TYPE_SET_MAXVOL:
+                if msg_type == FIELD_MAX_VOLUME:
                     zone.max_vol = int(round(float(value)))
                     if zone.turn_on_vol > zone.max_vol:
                         zone.turn_on_vol = zone.max_vol
-                elif msg_type == TYPE_SET_TURNONVOL:
+                elif msg_type == FIELD_TURNON_VOLUME:
                     zone.turn_on_vol = int(round(float(value)))
                 self.async_set_updated_data(self.data)
 

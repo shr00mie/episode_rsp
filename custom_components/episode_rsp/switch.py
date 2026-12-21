@@ -6,11 +6,11 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from aioepisode.const import (
-    TYPE_SET_BRIDGEMODE,
-    TYPE_SET_HIGHPASSENABLE,
-    TYPE_SET_HIGHTILTENABLE,
-    TYPE_SET_LOWPASSENABLE,
-    TYPE_SET_LOWTILTENABLE,
+    FIELD_BRIDGE_MODE,
+    FIELD_HIGH_PASS_ENABLE,
+    FIELD_HIGH_TILT_ENABLE,
+    FIELD_LOW_PASS_ENABLE,
+    FIELD_LOW_TILT_ENABLE,
 )
 from aioepisode.models import ZoneState
 
@@ -42,7 +42,7 @@ ZONE_SWITCHES = (
         translation_key="bridge",
         entity_category=EntityCategory.CONFIG,
         is_on_fn=lambda zone: zone.bridged,
-        set_type=TYPE_SET_BRIDGEMODE,
+        set_type=FIELD_BRIDGE_MODE,
         enabled_default=True,
     ),
     EpisodeSwitchDescription(
@@ -50,28 +50,28 @@ ZONE_SWITCHES = (
         translation_key="low_tilt",
         entity_category=EntityCategory.CONFIG,
         is_on_fn=lambda zone: zone.low_tilt_enable,
-        set_type=TYPE_SET_LOWTILTENABLE,
+        set_type=FIELD_LOW_TILT_ENABLE,
     ),
     EpisodeSwitchDescription(
         key="high_tilt",
         translation_key="high_tilt",
         entity_category=EntityCategory.CONFIG,
         is_on_fn=lambda zone: zone.high_tilt_enable,
-        set_type=TYPE_SET_HIGHTILTENABLE,
+        set_type=FIELD_HIGH_TILT_ENABLE,
     ),
     EpisodeSwitchDescription(
         key="lowpass",
         translation_key="lowpass",
         entity_category=EntityCategory.CONFIG,
         is_on_fn=lambda zone: zone.lowpass_enable,
-        set_type=TYPE_SET_LOWPASSENABLE,
+        set_type=FIELD_LOW_PASS_ENABLE,
     ),
     EpisodeSwitchDescription(
         key="highpass",
         translation_key="highpass",
         entity_category=EntityCategory.CONFIG,
         is_on_fn=lambda zone: zone.highpass_enable,
-        set_type=TYPE_SET_HIGHPASSENABLE,
+        set_type=FIELD_HIGH_PASS_ENABLE,
     ),
 )
 
